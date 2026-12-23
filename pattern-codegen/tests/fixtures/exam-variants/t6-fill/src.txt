@@ -1,0 +1,23 @@
+#include <stdio.h>
+int main()
+{
+	int n;            //正整数个数
+	int num;          //每次输入的整数
+	int sum = 0;      //偶数之和
+	int cnt = 0;      //偶数个数
+	printf("请输入正整数个数n：");
+	scanf_s("%d", &n);
+	for(int i = 1; i <= __________; i++)   //循环n次，输入n个数
+	{
+		printf("请输入第%d个整数：", i);
+		scanf_s("%d", &num);
+		if(__________ == 0)    //判断是否为偶数
+		{
+			sum += __________;    //把偶数累加到sum
+			cnt++;
+		}
+	}
+	printf("偶数个数：%d\n", cnt);
+	printf("偶数之和为：%d\n", __________);   //输出偶数之和
+	return 0;
+}

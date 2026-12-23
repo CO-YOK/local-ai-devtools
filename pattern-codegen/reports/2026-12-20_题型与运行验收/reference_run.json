@@ -1,0 +1,57 @@
+[
+ {
+  "id": "t1-fill",
+  "title": "填空：成绩统计",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "3\n90\n70\n85\n",
+  "stdout": "请输入学生人数n：请输入第1位同学成绩：请输入第2位同学成绩：请输入第3位同学成绩：总分为：245.00\n80分以上人数：2\n",
+  "code": "#include <stdio.h>\nint main()\n{\n\tint n;\t\t\t\t//学生人数\n\tdouble score = 0;\t//成绩\n\tdouble sum = 0;\t\t//总分\n\tint high_cnt = 0;\t//80分以上计数\n\n\tprintf(\"请输入学生人数n：\");\n\tscanf_s(\"%d\", &n);\n\n\tif (n <= 0)\t\t\t//判断人数不能小于等于0\n\t{\n\t\tprintf(\"人数输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\tfor (int i = 1; i <= n; i++)\t//每轮让 i 加 1\n\t{\n\t\tprintf(\"请输入第%d位同学成绩：\", i);\n\t\tscanf_s(\"%lf\", &score);\t\t//读取成绩\n\n\t\tsum += score;\n\t\tif (score > 80)\n\t\t{\n\t\t\thigh_cnt++;\t\t\t\t//高分人数自增\n\t\t}\n\t}\n\tprintf(\"总分为：%.2f\\n\", sum);\n\tprintf(\"80分以上人数：%d\\n\", high_cnt);\t//输出高分人数\n\treturn 0;\n}"
+ },
+ {
+  "id": "t2-fix",
+  "title": "改错：矩阵输出",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "",
+  "stdout": "1\t3\t5\t7\t9\t\n2\t5\t8\t\t14\t\n\n4\t9\t14\t19\t24\t\n",
+  "code": "#include <stdio.h>\nint main()\n{\n\tint row, col;\n\tfor(row = 1; row <= 4; row++)   //外循环控制行\n\t{\n\t\tfor(col = 1; col <= 5; col++) //内循环控制列\n\t\t{\n\t\t\t//第3行全部不输出\n\t\t\tif(row == 3)      // 改：= 写成 ==，否则恒真且把 row 打回 3 造成死循环\n\t\t\t{\n\t\t\t\tbreak;\n\t\t\t}\n\t\t\t//第2行第4个元素不输出，打印空格占位\n\t\t\tif(row==2 && col==4)\n\t\t\t{\n\t\t\t\tprintf(\"\\t\");\n\t\t\t\tcontinue;     // 改：break 会丢掉该行后面的列，应该 continue\n\t\t\t}\n\t\t\tprintf(\"%d\\t\", row*col + (col-1));\n\t\t}\n\t\tprintf(\"\\n\");\n\t}\n\treturn 0;\n}"
+ },
+ {
+  "id": "t3-sort",
+  "title": "算法：冒泡排序",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "5\n3 1 4 1 5\n",
+  "stdout": "请输入元素个数n（不超过20）：请输入5个整数：排序前：3 1 4 1 5 \n排序后：1 1 3 4 5 \n",
+  "code": "#include <stdio.h>\n#define MAX 20\nint main(void)\n{\n\tint a[MAX], n, i, j, t;\n\n\t// 读入个数并夹住范围\n\tprintf(\"请输入元素个数n（不超过20）：\");\n\tscanf_s(\"%d\", &n);\n\tif (n <= 0 || n > MAX)\n\t{\n\t\tprintf(\"个数输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\t// 读入数组\n\tprintf(\"请输入%d个整数：\", n);\n\tfor (i = 0; i < n; i++)\n\t{\n\t\tscanf_s(\"%d\", &a[i]);\n\t}\n\n\t// 冒泡排序：外层控制趟数，内层比较相邻两项并交换\n\tprintf(\"排序前：\");\n\tfor (i = 0; i < n; i++) printf(\"%d \", a[i]);\n\tprintf(\"\\n\");\n\tfor (i = 0; i < n - 1; i++)\n\t{\n\t\tfor (j = 0; j < n - 1 - i; j++)\n\t\t{\n\t\t\tif (a[j] > a[j + 1])\n\t\t\t{\n\t\t\t\tt = a[j];\n\t\t\t\ta[j] = a[j + 1];\n\t\t\t\ta[j + 1] = t;\n\t\t\t}\n\t\t}\n\t}\n\tprintf(\"排序后：\");\n\tfor (i = 0; i < n; i++) printf(\"%d \", a[i]);\n\tprintf(\"\\n\");\n\treturn 0;\n}"
+ },
+ {
+  "id": "t4-app",
+  "title": "应用：水果计价",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "3.2\n1\n",
+  "stdout": "请输入购买重量(kg)：请输入会员标记(1会员 0非会员)：应付金额：22.10\n",
+  "code": "#include <stdio.h>\n#include <math.h>\n\n// 自定义计价函数：不足1千克按1千克，2kg 以内 8 元/kg，超出部分 5 元/kg，会员总价 8.5 折\ndouble calc_price(double kg, int member)\n{\n\tdouble w = ceil(kg);\n\tdouble total;\n\tif (w <= 2.0)\n\t{\n\t\ttotal = w * 8.0;\n\t}\n\telse\n\t{\n\t\ttotal = 2.0 * 8.0 + (w - 2.0) * 5.0;\n\t}\n\tif (member == 1)\n\t{\n\t\ttotal = total * 0.85;\n\t}\n\treturn total;\n}\n\nint main(void)\n{\n\tdouble kg = 0.0;\n\tint member = 0;\n\n\tprintf(\"请输入购买重量(kg)：\");\n\tscanf_s(\"%lf\", &kg);\n\tprintf(\"请输入会员标记(1会员 0非会员)：\");\n\tscanf_s(\"%d\", &member);\n\n\tif (kg <= 0)\n\t{\n\t\tprintf(\"重量输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\tprintf(\"应付金额：%.2f\\n\", calc_price(kg, member));\n\treturn 0;\n}"
+ },
+ {
+  "id": "t5-struct",
+  "title": "综合：图书结构体",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "1\n潮汐之间\n35\n20\n湿地\n2\n算法导论\n89\n12\n计算机\n3\nC语言\n28\n30\n编程\n4\n计算机网络\n45\n8\n网络\n5\n操作系统\n32\n15\n系统\n6\n编译原理\n66\n9\n语言\n2\n28\n",
+  "stdout": "请依次输入6本图书（编号/书名/价格/库存/分类，各占一行）：\n第1本 编号：第1本 书名：第1本 价格：第1本 库存：第1本 分类：第2本 编号：第2本 书名：第2本 价格：第2本 库存：第2本 分类：第3本 编号：第3本 书名：第3本 价格：第3本 库存：第3本 分类：第4本 编号：第4本 书名：第4本 价格：第4本 库存：第4本 分类：第5本 编号：第5本 书名：第5本 价格：第5本 库存：第5本 分类：第6本 编号：第6本 书名：第6本 价格：第6本 库存：第6本 分类：按价格升序（书名 价格）：\nC语言 28.00\n操作系统 32.00\n潮汐之间 35.00\n计算机网络 45.00\n编译原理 66.00\n算法导论 89.00\n随机删除第1本：C语言\n删除后剩余图书：\n操作系统 32.00\n潮汐之间 35.00\n计算机网络 45.00\n编译原理 66.00\n算法导论 89.00\n请输入要改价的图书编号：请输入新价格：已修改 算法导论 的价格为 28.00\n全部图书信息：\n5 操作系统 32.00 15 系统\n1 潮汐之间 35.00 20 湿地\n4 计算机网络 45.00 8 网络\n6 编译原理 66.00 9 语言\n2 算法导论 28.00 12 计算机\n",
+  "code": "#include <stdio.h>\n#include <stdlib.h>\n#include <time.h>\n#include <string.h>\n\n#define N 6\n\nstruct Book\n{\n\tint id;\n\tchar name[30];\n\tdouble price;\n\tint stock;\n\tchar cat[20];\n};\n\n// 打印图书：only_two=1 时只输出书名和价格\nvoid show_books(struct Book b[], int count, int only_two)\n{\n\tint i;\n\tfor (i = 0; i < count; i++)\n\t{\n\t\tif (only_two)\n\t\t{\n\t\t\tprintf(\"%s %.2f\\n\", b[i].name, b[i].price);\n\t\t}\n\t\telse\n\t\t{\n\t\t\tprintf(\"%d %s %.2f %d %s\\n\", b[i].id, b[i].name, b[i].price, b[i].stock, b[i].cat);\n\t\t}\n\t}\n}\n\nint main(void)\n{\n\tstruct Book b[N];\n\tchar line[128];\n\tint i, j, count = N, pos = 0, tid = 0;\n\tdouble tp;\n\tstruct Book tmp;\n\n\t// 输入 6 本图书信息\n\tprintf(\"请依次输入%d本图书（编号/书名/价格/库存/分类，各占一行）：\\n\", N);\n\tfor (i = 0; i < N; i++)\n\t{\n\t\tprintf(\"第%d本 编号：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%d\", &b[i].id);\n\t\tprintf(\"第%d本 书名：\", i + 1);\n\t\tfgets(b[i].name, (unsigned)sizeof(b[i].name), stdin);\n\t\tb[i].name[strcspn(b[i].name, \"\\n\")] = 0;\n\t\tprintf(\"第%d本 价格：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%lf\", &b[i].price);\n\t\tprintf(\"第%d本 库存：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%d\", &b[i].stock);\n\t\tprintf(\"第%d本 分类：\", i + 1);\n\t\tfgets(b[i].cat, (unsigned)sizeof(b[i].cat), stdin);\n\t\tb[i].cat[strcspn(b[i].cat, \"\\n\")] = 0;\n\t}\n\n\t// ① 按价格从低到高排序，只输出书名和价格\n\tfor (i = 0; i < count - 1; i++)\n\t{\n\t\tfor (j = 0; j < count - 1 - i; j++)\n\t\t{\n\t\t\tif (b[j].price > b[j + 1].price)\n\t\t\t{\n\t\t\t\ttmp = b[j];\n\t\t\t\tb[j] = b[j + 1];\n\t\t\t\tb[j + 1] = tmp;\n\t\t\t}\n\t\t}\n\t}\n\tprintf(\"按价格升序（书名 价格）：\\n\");\n\tshow_books(b, count, 1);\n\n\t// ② 随机删除一本，输出剩下图书的书名和价格\n\tsrand((unsigned)time(NULL));\n\tpos = rand() % count;\n\tprintf(\"随机删除第%d本：%s\\n\", pos + 1, b[pos].name);\n\tfor (i = pos; i < count - 1; i++)\n\t{\n\t\tb[i] = b[i + 1];\n\t}\n\tcount--;\n\tprintf(\"删除后剩余图书：\\n\");\n\tshow_books(b, count, 1);\n\n\t// ③ 修改某一本的价格，输出全部信息\n\tprintf(\"请输入要改价的图书编号：\");\n\tif (fgets(line, sizeof(line), stdin) != NULL && sscanf_s(line, \"%d\", &tid) == 1)\n\t{\n\t\tfor (i = 0; i < count; i++)\n\t\t{\n\t\t\tif (b[i].id == tid)\n\t\t\t{\n\t\t\t\tprintf(\"请输入新价格：\");\n\t\t\t\tif (fgets(line, sizeof(line), stdin) != NULL)\n\t\t\t\t{\n\t\t\t\t\tsscanf_s(line, \"%lf\", &tp);\n\t\t\t\t\tb[i].price = tp;\n\t\t\t\t\tprintf(\"已修改 %s 的价格为 %.2f\\n\", b[i].name, tp);\n\t\t\t\t}\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n\t\tif (i >= count)\n\t\t{\n\t\t\tprintf(\"没有找到编号%d的图书\\n\", tid);\n\t\t}\n\t}\n\tprintf(\"全部图书信息：\\n\");\n\tshow_books(b, count, 0);\n\treturn 0;\n}"
+ }
+]

@@ -1,0 +1,66 @@
+{
+  "name": "ai-floater",
+  "displayName": "AI 浮窗（题目→代码）",
+  "description": "右键菜单/快捷键调用本地「题目→代码」AI 浮窗：监听当前 .c/.cpp/.html 文件，按开头注释里的题面自动生成参考代码。",
+  "version": "0.2.0",
+  "publisher": "co-yok",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:aiFloater.open"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "aiFloater.open",
+        "title": "AI 浮窗：监听该文件",
+        "category": "AI 浮窗"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "aiFloater.open",
+        "key": "ctrl+alt+x"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "aiFloater.open",
+          "when": "resourceExtname == .c || resourceExtname == .cpp || resourceExtname == .html || resourceExtname == .htm || resourceExtname == .css || resourceExtname == .js || resourceExtname == .mjs",
+          "group": "navigation@90"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "aiFloater.open",
+          "when": "resourceExtname == .c || resourceExtname == .cpp || resourceExtname == .html || resourceExtname == .htm || resourceExtname == .css || resourceExtname == .js || resourceExtname == .mjs",
+          "group": "navigation@90"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "aiFloater.open",
+          "when": "resourceExtname == .c || resourceExtname == .cpp || resourceExtname == .html || resourceExtname == .htm || resourceExtname == .css || resourceExtname == .js || resourceExtname == .mjs",
+          "group": "navigation@90"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "AI 浮窗",
+      "properties": {
+        "aiFloater.toolDir": {
+          "type": "string",
+          "default": "G:\\Tools\\pattern-codegen",
+          "scope": "machine",
+          "markdownDescription": "「题目→代码」工具目录（须含 `ai浮窗.pyw` 与 `ai\\py312\\pythonw.exe`）。"
+        }
+      }
+    }
+  }
+}

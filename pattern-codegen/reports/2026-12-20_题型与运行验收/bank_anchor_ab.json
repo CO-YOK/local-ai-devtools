@@ -1,0 +1,46 @@
+[
+ {
+  "phase": "with_sample",
+  "id": "t6-fill",
+  "form": "fill",
+  "compile": "ok",
+  "run": "ok",
+  "key": "var-t6-fill",
+  "match": true,
+  "missing": [],
+  "misses": [],
+  "notes": "后端按差异补的"
+ },
+ {
+  "phase": "with_sample",
+  "id": "t8-fix",
+  "form": "fix",
+  "compile": "ok",
+  "run": "ok",
+  "key": "var-t8-fix",
+  "match": false,
+  "missing": [
+   "120"
+  ],
+  "misses": [
+   "生成警告：运行输出和参考答案不一致",
+   "原题的注释被改动或删除了",
+   "编译警告：格式串和参数类型不匹配（如 %.2f 传了 int，输出必错）"
+  ],
+  "notes": "后端按差异补的"
+ },
+ {
+  "phase": "no_sample",
+  "id": "t8-fix",
+  "form": "fix",
+  "compile": "ok",
+  "run": "ok",
+  "key": "",
+  "match": null,
+  "missing": [],
+  "misses": [
+   "原题的注释被改动或删除了"
+  ],
+  "notes": "后端按差异补的"
+ }
+]

@@ -1,0 +1,138 @@
+[
+ {
+  "id": "t1-fill",
+  "form": "fill",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "人数输入错误！\n",
+   "key": "review-score-fill",
+   "expected": "总分为：245.00\n80分以上人数：2",
+   "missing": [
+    "总分为：245.00",
+    "80分以上人数：2"
+   ],
+   "match": false
+  },
+  "misses": [
+   "生成警告：运行输出和参考答案不一致",
+   "题目给的代码被改写了（只许填空位，其余行原样）",
+   "编译警告：用了未初始化的变量"
+  ],
+  "adds": {
+   "生成警告：运行输出和参考答案不一致": "- 按样例输入手算一遍应得结果，再核对输出文案、小数位数和先后顺序，别多加题目没要求的输出",
+   "题目给的代码被改写了（只许填空位，其余行原样）": "- 除空位以外逐字照抄题目给的代码，行数、顺序、printf 里的文字都不改，不要重写成自己的版本",
+   "编译警告：用了未初始化的变量": "- max/min 的初值必须在读入数据之后再取(先读完数组再 int max = a[0]), 不能拿未初始化元素当初值"
+  },
+  "secs": 41.9,
+  "code": "#include <stdio.h>\n#include <stdbool.h>\n\nint main() {\n    int n;            // 学生人数\n    double score = 0;   // 成绩\n    double sum = 0;   // 总分\n    int high_cnt = 0; // 80分以上计数\n\n    // 检查人数是否小于等于0\n    if (n <= 0) {\n        printf(\"人数输入错误！\\n\");\n        return 0;\n    }\n\n    // 初始化总分\n    for (int i = 1; i <= n; ++i) {\n        printf(\"请输入第%d位同学成绩：\", i);\n        scanf_s(\"%lf\", &score);\n        sum += score;\n    }\n\n    // 计算总分\n    printf(\"总分为：%.2f\\n\", sum);\n\n    // 检查成绩是否大于80\n    for (int i = 1; i <= n; ++i) {\n        printf(\"请输入第%d位同学成绩：\", i);\n        scanf_s(\"%lf\", &score);\n        if (score > 80) {\n            ++high_cnt;\n        }\n    }\n\n    // 输出80分以上人数\n    printf(\"80分以上人数：%d\\n\", high_cnt);\n\n    return 0;\n}\n\n// ==== 填空说明 ====\n// 第1空：n<=0 —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第2空：++i —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第3空：&score —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第4空：++high_cnt —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第5空：high_cnt —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n",
+  "refs": [
+   "review-score-fill"
+  ],
+  "retry": 1
+ },
+ {
+  "id": "t2-fix",
+  "form": "fix",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "1\t3\t5\t7\t9\t\n2\t5\t8\t\t\n\n4\t9\t14\t19\t24\t\n",
+   "key": "review-matrix-fix",
+   "expected": "1 3 5 7 9\n2 5 8 14\n! 3 6 9 12 15\n4 9 14 19 24",
+   "missing": [
+    "2 5 8 14"
+   ],
+   "match": false
+  },
+  "misses": [
+   "生成警告：运行输出和参考答案不一致",
+   "原题的注释被改动或删除了"
+  ],
+  "adds": {
+   "生成警告：运行输出和参考答案不一致": "- 按样例输入手算一遍应得结果，再核对输出文案、小数位数和先后顺序，别多加题目没要求的输出",
+   "原题的注释被改动或删除了": "- 题目里 // 开头的注释一行都不许动，原样保留（题面写明注释不用修改）"
+  },
+  "secs": 57.1,
+  "code": "#include <stdio.h>\n#include <stdbool.h>\n\n#define MAX_ROW 4\n#define MAX_COL 5\n\nint main() {\n    int row, col;\n    for (row = 1; row <= MAX_ROW; row++) {\n        for (col = 1; col <= MAX_COL; col++) {\n            // 第3行全部不输出\n            if (row == 3) {\n                break;\n            }\n            // 第2行第4个元素不输出，打印空格占位\n            if (row == 2 && col == 4) {\n                printf(\"\\t\");\n                break;\n            }\n            printf(\"%d\\t\", row * col + (col - 1));\n        }\n        printf(\"\\n\");\n    }\n    return 0;\n}\n\n// ==== 改错说明 ====\n// 错误1：for(row = 1; row <= 4; row++)   //外循环控制行 → for (row = 1; row <= MAX_ROW; row++) { —— 后端按差异补的，改法理由自己核对后写上去\n",
+  "refs": [
+   "review-matrix-fix"
+  ],
+  "retry": 2
+ },
+ {
+  "id": "t3-sort",
+  "form": "plain",
+  "notes": "",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入 6 个整数: 请输入第 1 个整数: 请输入第 2 个整数: 请输入第 3 个整数: 请输入第 4 个整数: 请输入第 5 个整数: 排序后结果: 1 1 3 4 5 \n",
+   "key": "review-bubble-sort",
+   "expected": "1 1 3 4 5",
+   "missing": [],
+   "match": true
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 25.8,
+  "code": "#include <stdio.h>\n#include <stdbool.h>\n\n#define MAX 6\n\nvoid bubbleSort(int arr[], int n) {\n    for (int i = 0; i < n - 1; i++) {\n        for (int j = 0; j < n - 1 - i; j++) {\n            if (arr[j] > arr[j + 1]) {\n                // 交换 arr[j] 和 arr[j+1]\n                int temp = arr[j];\n                arr[j] = arr[j + 1];\n                arr[j + 1] = temp;\n            }\n        }\n    }\n}\n\nint main() {\n    int arr[MAX];\n    int n;\n\n    printf(\"请输入 6 个整数: \");\n    scanf_s(\"%d\", &n);\n\n    if (n <= 0) {\n        printf(\"请输入正整数。\\n\");\n        return 1;\n    }\n\n    for (int i = 0; i < n; i++) {\n        printf(\"请输入第 %d 个整数: \", i + 1);\n        scanf_s(\"%d\", &arr[i]);\n    }\n\n    bubbleSort(arr, n);\n\n    printf(\"排序后结果: \");\n    for (int i = 0; i < n; i++) {\n        printf(\"%d \", arr[i]);\n    }\n    printf(\"\\n\");\n\n    return 0;\n}",
+  "refs": [
+   "L08-2",
+   "c10-5"
+  ],
+  "retry": null
+ },
+ {
+  "id": "t4-app",
+  "form": "plain",
+  "notes": "",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入购买重量kg（kg）：请输入会员标记（1代表会员，0非会员）：应付总金额：22.10\n",
+   "key": "review-fruit-price",
+   "expected": "22.10",
+   "missing": [],
+   "match": true
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 40.3,
+  "code": "#include <stdio.h>\n#include <math.h>\n#include <stdbool.h>\n\n// 定义函数以计算应付总金额\ndouble price(double kg, int member) {\n    double billable = ceil(kg);\n    double total = billable <= 2 ? billable * 8 : 2 * 8 + (billable - 2) * 5;\n    if (member == 1) total *= 0.85;\n    return total;\n}\n\nint main() {\n    double weight;\n    int member;\n\n    // 读取购买重量kg和会员标记\n    printf(\"请输入购买重量kg（kg）：\");\n    scanf_s(\"%lf\", &weight);\n    printf(\"请输入会员标记（1代表会员，0非会员）：\");\n    scanf_s(\"%d\", &member);\n\n    // 检查输入是否有效\n    if (weight <= 0 || member != 1 && member != 0) {\n        printf(\"无效输入，请输入正数、会员标记为0或1。\\n\");\n        return 1;\n    }\n\n    // 计算应付总金额\n    double totalAmount = price(weight, member);\n\n    // 输出最终应付金额，保留两位小数\n    printf(\"应付总金额：%.2f\\n\", totalAmount);\n\n    return 0;\n}",
+  "refs": [
+   "review-fruit-price"
+  ],
+  "retry": 2
+ },
+ {
+  "id": "t5-struct",
+  "form": "plain",
+  "notes": "",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Enter book ID: Enter book name: Enter book price: Enter book stock: Enter book category: Books sorted by price:\nBook ID: 3145776, Name: 5, Price: 0.00, Sto",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "用了 rand() 没写 srand() 初始化，每次运行随机序列都一样",
+   "每个操作后都要输出一次（题面 3 处操作，只调了 2 次输出函数）"
+  ],
+  "adds": {
+   "用了 rand() 没写 srand() 初始化，每次运行随机序列都一样": "- 用 rand() 前先 srand((unsigned)time(NULL)); 并 #include <time.h>，否则每次运行删的都是同一本",
+   "每个操作后都要输出一次（题面 3 处操作，只调了 2 次输出函数）": "- 排序、删除、修改每个操作做完都调用一次输出函数把结果打出来，不能只在最后输出一次"
+  },
+  "secs": 77.9,
+  "code": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdbool.h>\n\n#define MAX_BOOKS 6\n#define MAX_NAME_LENGTH 64\n#define MAX_PRICE 100.0\n#define MAX_STOCK 1000\n#define MAX_CATEGORY_LENGTH 32\n\ntypedef struct {\n    int id;\n    char name[MAX_NAME_LENGTH];\n    double price;\n    int stock;\n    char category[MAX_CATEGORY_LENGTH];\n} Book;\n\nvoid bubbleSort(Book *books, int n) {\n    for (int i = 0; i < n - 1; i++) {\n        for (int j = 0; j < n - 1 - i; j++) {\n            if (books[j].price > books[j + 1].price) {\n                // 交换位置\n                Book temp = books[j];\n                books[j] = books[j + 1];\n                books[j + 1] = temp;\n            }\n        }\n    }\n}\n\nvoid deleteBook(Book *books, int *n, int index) {\n    if (index >= 0 && index < *n) {\n        // 移动后续元素覆盖被删项\n        for (int i = index; i < *n - 1; i++) {\n            books[i] = books[i + 1];\n        }\n        (*n)--; // 减少有效数量\n    } else {\n        printf(\"Invalid index\\n\");\n    }\n}\n\nvoid modifyBook(Book *books, int *n, int index, double newPrice) {\n    if (index >= 0 && index < *n) {\n        books[index].price = newPrice;\n    } else {\n        printf(\"Invalid index\\n\");\n    }\n}\n\nvoid printBooks(const Book *books, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"Book ID: %d, Name: %s, Price: %.2f, Stock: %d, Category: %s\\n\",\n               books[i].id, books[i].name, books[i].price, books[i].stock, books[i].category);\n    }\n}\n\nint main() {\n    Book books[MAX_BOOKS];\n    int n = 6;\n\n    // 输入6本图书信息\n    for (int i = 0; i < n; i++) {\n        printf(\"Enter book ID: \");\n        scanf_s(\"%d\", &books[i].id);\n\n        printf(\"Enter book name: \");\n        scanf_s(\"%s\", books[i].name, (unsigned)sizeof(books[i].name))   /* 后端改的：scanf_s 的 %s 要带缓冲区大小 */;\n\n        printf(\"Enter book price: \");\n        scanf_s(\"%lf\", &books[i].price);\n\n        printf(\"Enter book stock: \");\n        scanf_s(\"%d\", &books[i].stock);\n\n        printf(\"Enter book category: \");\n        scanf_s(\"%s\", books[i].category, (unsigned)sizeof(books[i].category))   /* 后端改的：scanf_s 的 %s 要带缓冲区大小 */;\n    }\n\n    // 按价格升序输出书名和价格\n    printf(\"Books sorted by price:\\n\");\n    bubbleSort(books, n);\n    printBooks(books, n);\n\n    // 随机删除其中一本图书的数据\n    int index = rand() % n;\n    deleteBook(books, &n, index);\n\n    // 修改某一本图书的价格\n    double newPrice;\n    printf(\"Enter new price for book ID %d: \", books[index].id);\n    scanf_s(\"%lf\", &newPrice);\n    modifyBook(books, &n, index, newPrice);\n\n    // 输出修改后的全部图书信息\n    printf(\"Modified books:\\n\");\n    printBooks(books, n);\n\n    return 0;\n}",
+  "refs": [
+   "review-book-struct"
+  ],
+  "retry": 1
+ }
+]

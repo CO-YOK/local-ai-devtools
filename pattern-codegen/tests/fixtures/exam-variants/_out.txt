@@ -1,0 +1,30 @@
+===== t6-fill compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t6-fill SKIPPED RUN (compile failed)
+===== t7-fill compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t7-fill SKIPPED RUN (compile failed)
+===== t8-fix compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t8-fix SKIPPED RUN (compile failed)
+===== t9-fix compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t9-fix SKIPPED RUN (compile failed)
+===== t10-plain compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t10-plain SKIPPED RUN (compile failed)
+===== t11-plain compile rc=1
+'\"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat\"' 不是内部或外部命令，也不是可运行的程序
+或批处理文件。
+
+----- t11-plain SKIPPED RUN (compile failed)

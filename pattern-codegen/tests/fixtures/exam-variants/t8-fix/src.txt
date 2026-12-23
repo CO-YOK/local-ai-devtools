@@ -1,0 +1,16 @@
+#include <stdio.h>
+int main()
+{
+	int n;
+	int i = 1;
+	double fact = 1;     //连乘求阶乘
+	printf("请输入正整数n：");
+	scanf_s("%d", n);                 //读入n
+	while(i < n)                      //从1乘到n
+	{
+		fact = fact * i;              //累乘
+		i++;
+	}
+	printf("%d的阶乘为：%d\n", n, fact);   //输出结果
+	return 0;
+}

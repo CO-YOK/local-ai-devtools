@@ -1,0 +1,207 @@
+[
+ {
+  "id": "t1-fill",
+  "form": "fill",
+  "compile": "ok",
+  "run": "ok",
+  "match": true,
+  "misses": [],
+  "probes": [
+   {
+    "probe": "空位全部填完",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "骨架逐行保留（只填不重写）",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "保留原提示语文案",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "末尾有填空说明",
+    "ref": false,
+    "gen": true,
+    "verdict": "· 生成多"
+   }
+  ],
+  "gen_code": "#include <stdio.h>\n#include <stdbool.h>\n\nint main() {\n    int n;            // 学生人数\n    double score = 0; // 成绩\n    double sum = 0;   // 总分\n    int high_cnt = 0; // 80分以上人数\n\n    printf(\"请输入学生人数n：\");\n    scanf_s(\"%d\", &n);\n\n    if (n <= 0) {\n        printf(\"人数输入错误！\\n\");\n        return 0;\n    }\n\n    for (int i = 1; i <= n; ++i) {\n        printf(\"请输入第%d位同学成绩：\", i);\n        scanf_s(\"%lf\", &score);  // 读取成绩\n        sum += score;\n        if (score > 80) {\n            ++high_cnt;  // 80分以上人数自增\n        }\n    }\n\n    printf(\"总分为：%.2f\\n\", sum);\n    printf(\"80分以上人数：%d\\n\", high_cnt);\n\n    return 0;\n}\n\n// ==== 填空说明 ====\n// 第1空：n<=0 —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第2空：++i —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第3空：&score —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第4空：++high_cnt —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第5空：high_cnt —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n",
+  "ref_code": "#include <stdio.h>\nint main()\n{\n\tint n;\t\t\t\t//学生人数\n\tdouble score = 0;\t//成绩\n\tdouble sum = 0;\t\t//总分\n\tint high_cnt = 0;\t//80分以上计数\n\n\tprintf(\"请输入学生人数n：\");\n\tscanf_s(\"%d\", &n);\n\n\tif (n <= 0)\t\t\t//判断人数不能小于等于0\n\t{\n\t\tprintf(\"人数输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\tfor (int i = 1; i <= n; i++)\t//每轮让 i 加 1\n\t{\n\t\tprintf(\"请输入第%d位同学成绩：\", i);\n\t\tscanf_s(\"%lf\", &score);\t\t//读取成绩\n\n\t\tsum += score;\n\t\tif (score > 80)\n\t\t{\n\t\t\thigh_cnt++;\t\t\t\t//高分人数自增\n\t\t}\n\t}\n\tprintf(\"总分为：%.2f\\n\", sum);\n\tprintf(\"80分以上人数：%d\\n\", high_cnt);\t//输出高分人数\n\treturn 0;\n}"
+ },
+ {
+  "id": "t2-fix",
+  "form": "fix",
+  "compile": "ok",
+  "run": "timeout",
+  "match": null,
+  "misses": [
+   "原题的注释被改动或删除了"
+  ],
+  "probes": [
+   {
+    "probe": "条件里的 = 改成 ==",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "第2行第4列改成 continue",
+    "ref": true,
+    "gen": false,
+    "verdict": "⚠ 生成缺"
+   },
+   {
+    "probe": "原题注释未被改动",
+    "ref": true,
+    "gen": false,
+    "verdict": "⚠ 生成缺"
+   },
+   {
+    "probe": "末尾有改错说明",
+    "ref": false,
+    "gen": true,
+    "verdict": "· 生成多"
+   }
+  ],
+  "gen_code": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdbool.h>\n\n#define MAX_SIZE 100\n\nint main() {\n    int row, col;\n    int max = INT_MIN;\n\n    printf(\"请输入行数: \");\n    scanf_s(\"%d\", &row);\n\n    printf(\"请输入列数: \");\n    scanf_s(\"%d\", &col);\n\n    for (row = 1; row <= row; row++) {\n        for (col = 1; col <= col; col++) {\n            // 第3行全部不输出\n            if (row == 3) {\n                break;\n            }\n            // 第2行第4个元素不输出，打印空格占位\n            if (row == 2 && col == 4) {\n                printf(\"\\t\");\n                break;\n            }\n            printf(\"%d\\t\", row * col + (col - 1));\n\n            // 求最大值\n            if (max < row * col + (col - 1)) {\n                max = row * col + (col - 1);\n            }\n\n            // 冒泡排序\n            if (row > col) {\n                int temp = row;\n                row = col;\n                col = temp;\n            }\n        }\n        printf(\"\\n\");\n    }\n\n    printf(\"最大值: %d\\n\", max);\n\n    return 0;\n}\n\n// ==== 改错说明 ====\n// 错误1：for(row = 1; row <= 4; row++)   //外循环控制行 → int max = INT_MIN; —— 后端按差异补的，改法理由自己核对后写上去\n",
+  "ref_code": "#include <stdio.h>\nint main()\n{\n\tint row, col;\n\tfor(row = 1; row <= 4; row++)   //外循环控制行\n\t{\n\t\tfor(col = 1; col <= 5; col++) //内循环控制列\n\t\t{\n\t\t\t//第3行全部不输出\n\t\t\tif(row == 3)      // 改：= 写成 ==，否则恒真且把 row 打回 3 造成死循环\n\t\t\t{\n\t\t\t\tbreak;\n\t\t\t}\n\t\t\t//第2行第4个元素不输出，打印空格占位\n\t\t\tif(row==2 && col==4)\n\t\t\t{\n\t\t\t\tprintf(\"\\t\");\n\t\t\t\tcontinue;     // 改：break 会丢掉该行后面的列，应该 continue\n\t\t\t}\n\t\t\tprintf(\"%d\\t\", row*col + (col-1));\n\t\t}\n\t\tprintf(\"\\n\");\n\t}\n\treturn 0;\n}"
+ },
+ {
+  "id": "t3-sort",
+  "form": "plain",
+  "compile": "ok",
+  "run": "ok",
+  "match": null,
+  "misses": [],
+  "probes": [
+   {
+    "probe": "有相邻比较与交换",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "内层上界随趟数缩小",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "没有变长数组",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "有输入个数校验",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   }
+  ],
+  "gen_code": "#include <stdio.h>\n#include <stdbool.h>\n\n#define MAX 6\n\nvoid bubbleSort(int arr[], int n) {\n    for (int i = 0; i < n - 1; i++) {\n        for (int j = 0; j < n - 1 - i; j++) {\n            if (arr[j] > arr[j + 1]) {\n                // 交换 arr[j] 和 arr[j+1]\n                int temp = arr[j];\n                arr[j] = arr[j + 1];\n                arr[j + 1] = temp;\n            }\n        }\n    }\n}\n\nint main() {\n    int arr[MAX];\n    int n;\n\n    printf(\"请输入 6 个整数: \");\n    scanf_s(\"%d\", &n);\n\n    if (n <= 0) {\n        printf(\"请输入正整数。\\n\");\n        return 1;\n    }\n\n    for (int i = 0; i < n; i++) {\n        printf(\"请输入第 %d 个整数: \", i + 1);\n        scanf_s(\"%d\", &arr[i]);\n    }\n\n    bubbleSort(arr, n);\n\n    printf(\"排序后结果: \");\n    for (int i = 0; i < n; i++) {\n        printf(\"%d \", arr[i]);\n    }\n    printf(\"\\n\");\n\n    return 0;\n}",
+  "ref_code": "#include <stdio.h>\n#define MAX 20\nint main(void)\n{\n\tint a[MAX], n, i, j, t;\n\n\t// 读入个数并夹住范围\n\tprintf(\"请输入元素个数n（不超过20）：\");\n\tscanf_s(\"%d\", &n);\n\tif (n <= 0 || n > MAX)\n\t{\n\t\tprintf(\"个数输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\t// 读入数组\n\tprintf(\"请输入%d个整数：\", n);\n\tfor (i = 0; i < n; i++)\n\t{\n\t\tscanf_s(\"%d\", &a[i]);\n\t}\n\n\t// 冒泡排序：外层控制趟数，内层比较相邻两项并交换\n\tprintf(\"排序前：\");\n\tfor (i = 0; i < n; i++) printf(\"%d \", a[i]);\n\tprintf(\"\\n\");\n\tfor (i = 0; i < n - 1; i++)\n\t{\n\t\tfor (j = 0; j < n - 1 - i; j++)\n\t\t{\n\t\t\tif (a[j] > a[j + 1])\n\t\t\t{\n\t\t\t\tt = a[j];\n\t\t\t\ta[j] = a[j + 1];\n\t\t\t\ta[j + 1] = t;\n\t\t\t}\n\t\t}\n\t}\n\tprintf(\"排序后：\");\n\tfor (i = 0; i < n; i++) printf(\"%d \", a[i]);\n\tprintf(\"\\n\");\n\treturn 0;\n}"
+ },
+ {
+  "id": "t4-app",
+  "form": "plain",
+  "compile": "ok",
+  "run": "ok",
+  "match": false,
+  "misses": [
+   "生成警告：运行输出和参考答案不一致"
+  ],
+  "probes": [
+   {
+    "probe": "定义了自定义函数",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "用了 ceil 且引了 math.h",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "分段 8 元/5 元都对",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "会员折扣 0.85 只乘一次",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "输出保留两位小数",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   }
+  ],
+  "gen_code": "#include <stdio.h>\n#include <math.h>\n#include <stdbool.h>\n\n// 定义常量\n#define PI 3.1415926535897932384626433832795\n#define MAX_VALUE 1000000000.0\n\n// 计算应付总金额\ndouble calculateTotalAmount(double weight, int member) {\n    if (weight <= 0) {\n        printf(\"请输入正数的购买重量。\\n\");\n        return 0;\n    }\n    \n    double price = 0.0;\n    if (weight <= 2) {\n        price = weight * 8.0;\n    } else {\n        price = weight * 8.0 + (weight - 2) * 5.0;\n    }\n    \n    if (member == 1) {\n        price *= 0.85;\n    }\n    \n    return ceil(price);\n}\n\nint main() {\n    double weight;\n    int member;\n    \n    // 输入购买重量\n    printf(\"请输入购买重量（kg）：\");\n    scanf_s(\"%lf\", &weight);\n    \n    // 输入会员标记\n    printf(\"请输入会员标记（1代表会员，0非会员）：\");\n    scanf_s(\"%d\", &member);\n    \n    // 计算应付总金额\n    double totalAmount = calculateTotalAmount(weight, member);\n    \n    // 输出最终应付金额\n    printf(\"应付总金额：%.2f\\n\", totalAmount);\n    \n    return 0;\n}",
+  "ref_code": "#include <stdio.h>\n#include <math.h>\n\n// 自定义计价函数：不足1千克按1千克，2kg 以内 8 元/kg，超出部分 5 元/kg，会员总价 8.5 折\ndouble calc_price(double kg, int member)\n{\n\tdouble w = ceil(kg);\n\tdouble total;\n\tif (w <= 2.0)\n\t{\n\t\ttotal = w * 8.0;\n\t}\n\telse\n\t{\n\t\ttotal = 2.0 * 8.0 + (w - 2.0) * 5.0;\n\t}\n\tif (member == 1)\n\t{\n\t\ttotal = total * 0.85;\n\t}\n\treturn total;\n}\n\nint main(void)\n{\n\tdouble kg = 0.0;\n\tint member = 0;\n\n\tprintf(\"请输入购买重量(kg)：\");\n\tscanf_s(\"%lf\", &kg);\n\tprintf(\"请输入会员标记(1会员 0非会员)：\");\n\tscanf_s(\"%d\", &member);\n\n\tif (kg <= 0)\n\t{\n\t\tprintf(\"重量输入错误！\\n\");\n\t\treturn 0;\n\t}\n\n\tprintf(\"应付金额：%.2f\\n\", calc_price(kg, member));\n\treturn 0;\n}"
+ },
+ {
+  "id": "t5-struct",
+  "form": "plain",
+  "compile": "error",
+  "run": "skip",
+  "match": null,
+  "misses": [
+   "编译不过：第62行 fatal error C1075: “{”: 未找到匹配令牌",
+   "每个操作后都要输出一次（题面 3 处操作，只调了 1 次输出函数）"
+  ],
+  "probes": [
+   {
+    "probe": "结构体五个字段齐全",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "按价格排序",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "删除时后移元素",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   },
+   {
+    "probe": "随机下标在当前范围内",
+    "ref": true,
+    "gen": false,
+    "verdict": "⚠ 生成缺"
+   },
+   {
+    "probe": "改价按编号查找",
+    "ref": true,
+    "gen": false,
+    "verdict": "⚠ 生成缺"
+   },
+   {
+    "probe": "只输出书名和价格",
+    "ref": true,
+    "gen": true,
+    "verdict": "✓ 一致"
+   }
+  ],
+  "gen_code": "#include <stdio.h>\n#include <stdlib.h>\n#include <stdbool.h>\n#include <string.h>\n#include <math.h>\n\n#define MAX_BOOKS 6\n#define MAX_NAME_LENGTH 50\n#define MAX_PRICE 100.0\n#define MAX_STOCK 100\n#define MAX_CATEGORY_LENGTH 50\n\ntypedef struct {\n    int id;\n    char name[MAX_NAME_LENGTH];\n    double price;\n    int stock;\n    char category[MAX_CATEGORY_LENGTH];\n} Book;\n\nvoid bubbleSort(Book *books, int n) {\n    for (int i = 0; i < n - 1; i++) {\n        for (int j = 0; j < n - 1 - i; j++) {\n            if (books[j].price > books[j + 1].price) {\n                // 交换 books[j] 和 books[j+1]\n                Book temp = books[j];\n                books[j] = books[j + 1];\n                books[j + 1] = temp;\n            }\n        }\n    }\n}\n\nvoid deleteBook(Book *books, int *n, int index) {\n    if (index >= 0 && index < *n) {\n        // 移动后续元素覆盖被删项\n        for (int i = index; i < *n - 1; i++) {\n            books[i] = books[i + 1];\n        }\n        (*n)--; // 减少有效数量\n    } else {\n        printf(\"Invalid index\\n\");\n    }\n}\n\nvoid modifyBook(Book *books, int *n, int index, double newPrice) {\n    if (index >= 0 && index < *n) {\n        books[index].price = newPrice;\n    } else {\n        printf(\"Invalid index\\n\");\n    }\n}\n\nvoid printBooks(const Book *books, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"ID: %d, Name: %s, Price: %.2f, Stock: %d, Category: %s\\n\",\n               books[i].id, books[i].name, books[i].price, books[i].stock,\n               books[i].category);\n    }\n}\n\nint main() {\n    Book books[MAX_BOOKS];\n    int n = 0;\n\n    // 输入6本图书信息\n    for (int i = 0; i < MAX_BOOKS; i++) {\n        printf(\"Enter book %d ID: \", i + 1);\n        scanf_s(\"%d\", &books[i].id);\n        printf(\"Enter book %d Name: \", i + 1);\n        scanf_s(\"%s\", books[i].name, (unsigned)sizeof(books[i].name))   /* 后端改的：scanf_s 的 %s 要带缓冲区大小 */;\n        printf(\"Enter book %d Price: \", i + 1);\n        scanf_s(\"%lf\", &books[i].price);\n        printf(\"Enter book %d Stock: \", i + 1);\n        scanf_s(\"%d\", &books[i].stock);\n        printf(\"Enter book %d Category: \", i + 1);\n        scanf_s(\"%s\", books[i].category, (unsigned)sizeof(books[i].category))   /* 后端改的：scanf_s 的 %s 要带缓冲区大小 */;\n        n++;\n    }\n\n    // 按价格升序输出书名和价格\n    printf(\"Books sorted by price:\\n\");\n    bubbleSort(books, n);\n    printBooks(books, n);\n\n    // 随机删除其中一本图书的数据，输出剩下图书信息",
+  "ref_code": "#include <stdio.h>\n#include <stdlib.h>\n#include <time.h>\n#include <string.h>\n\n#define N 6\n\nstruct Book\n{\n\tint id;\n\tchar name[30];\n\tdouble price;\n\tint stock;\n\tchar cat[20];\n};\n\n// 打印图书：only_two=1 时只输出书名和价格\nvoid show_books(struct Book b[], int count, int only_two)\n{\n\tint i;\n\tfor (i = 0; i < count; i++)\n\t{\n\t\tif (only_two)\n\t\t{\n\t\t\tprintf(\"%s %.2f\\n\", b[i].name, b[i].price);\n\t\t}\n\t\telse\n\t\t{\n\t\t\tprintf(\"%d %s %.2f %d %s\\n\", b[i].id, b[i].name, b[i].price, b[i].stock, b[i].cat);\n\t\t}\n\t}\n}\n\nint main(void)\n{\n\tstruct Book b[N];\n\tchar line[128];\n\tint i, j, count = N, pos = 0, tid = 0;\n\tdouble tp;\n\tstruct Book tmp;\n\n\t// 输入 6 本图书信息\n\tprintf(\"请依次输入%d本图书（编号/书名/价格/库存/分类，各占一行）：\\n\", N);\n\tfor (i = 0; i < N; i++)\n\t{\n\t\tprintf(\"第%d本 编号：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%d\", &b[i].id);\n\t\tprintf(\"第%d本 书名：\", i + 1);\n\t\tfgets(b[i].name, (unsigned)sizeof(b[i].name), stdin);\n\t\tb[i].name[strcspn(b[i].name, \"\\n\")] = 0;\n\t\tprintf(\"第%d本 价格：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%lf\", &b[i].price);\n\t\tprintf(\"第%d本 库存：\", i + 1);\n\t\tfgets(line, sizeof(line), stdin);\n\t\tsscanf_s(line, \"%d\", &b[i].stock);\n\t\tprintf(\"第%d本 分类：\", i + 1);\n\t\tfgets(b[i].cat, (unsigned)sizeof(b[i].cat), stdin);\n\t\tb[i].cat[strcspn(b[i].cat, \"\\n\")] = 0;\n\t}\n\n\t// ① 按价格从低到高排序，只输出书名和价格\n\tfor (i = 0; i < count - 1; i++)\n\t{\n\t\tfor (j = 0; j < count - 1 - i; j++)\n\t\t{\n\t\t\tif (b[j].price > b[j + 1].price)\n\t\t\t{\n\t\t\t\ttmp = b[j];\n\t\t\t\tb[j] = b[j + 1];\n\t\t\t\tb[j + 1] = tmp;\n\t\t\t}\n\t\t}\n\t}\n\tprintf(\"按价格升序（书名 价格）：\\n\");\n\tshow_books(b, count, 1);\n\n\t// ② 随机删除一本，输出剩下图书的书名和价格\n\tsrand((unsigned)time(NULL));\n\tpos = rand() % count;\n\tprintf(\"随机删除第%d本：%s\\n\", pos + 1, b[pos].name);\n\tfor (i = pos; i < count - 1; i++)\n\t{\n\t\tb[i] = b[i + 1];\n\t}\n\tcount--;\n\tprintf(\"删除后剩余图书：\\n\");\n\tshow_books(b, count, 1);\n\n\t// ③ 修改某一本的价格，输出全部信息\n\tprintf(\"请输入要改价的图书编号：\");\n\tif (fgets(line, sizeof(line), stdin) != NULL && sscanf_s(line, \"%d\", &tid) == 1)\n\t{\n\t\tfor (i = 0; i < count; i++)\n\t\t{\n\t\t\tif (b[i].id == tid)\n\t\t\t{\n\t\t\t\tprintf(\"请输入新价格：\");\n\t\t\t\tif (fgets(line, sizeof(line), stdin) != NULL)\n\t\t\t\t{\n\t\t\t\t\tsscanf_s(line, \"%lf\", &tp);\n\t\t\t\t\tb[i].price = tp;\n\t\t\t\t\tprintf(\"已修改 %s 的价格为 %.2f\\n\", b[i].name, tp);\n\t\t\t\t}\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n\t\tif (i >= count)\n\t\t{\n\t\t\tprintf(\"没有找到编号%d的图书\\n\", tid);\n\t\t}\n\t}\n\tprintf(\"全部图书信息：\\n\");\n\tshow_books(b, count, 0);\n\treturn 0;\n}"
+ }
+]

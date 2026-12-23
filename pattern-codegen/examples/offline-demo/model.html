@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>虎跃快客 - Vue 3 核心特性演示</title>
+<meta name="description" content="虎跃快客的 Vue 3 核心特性演示：数据绑定、Vue 指令、计算属性、监听器与表单。">
+<link rel="icon" href="images/logo-mark.png">
+<style>
+
+*{margin:0;padding:0;box-sizing:border-box}
+[v-cloak]{display:none!important}
+body{font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",Arial,sans-serif;background:#eef4f9;
+  color:#26343d;font-size:14px;line-height:1.75;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid rgba(36,123,169,.35);outline-offset:2px}
+.screen{width:1120px;max-width:calc(100vw - 28px);margin:24px auto 38px;padding:26px 40px 38px;background:#fff;
+  border:1px solid #d8e4ed;border-radius:6px;box-shadow:0 14px 44px rgba(28,79,111,.12)}
+.top-links{display:flex;justify-content:flex-end;gap:12px;align-items:center;font-size:12px;color:#7b8f9b}
+.top-links a:hover{color:#146aa2;text-decoration:underline}
+.top-links .sep{color:#c5d2da}
+.demo-head{text-align:center;padding:4px 0 22px;border-bottom:2px solid #e4eef5}
+.title-line{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+.title-logo{width:58px;height:58px;object-fit:contain;border-radius:12px;flex:none}
+.title-svg{width:58px;height:58px;flex:none}
+.demo-head h1{font-size:31px;line-height:1.4;letter-spacing:1px;color:#0b4677;font-weight:700}
+.demo-head h1 span{font-weight:400;color:#25343e}
+.sub{margin-top:5px;font-size:12px;letter-spacing:2px;color:#94a6b1}
+.sub b{color:#6d2b8e;font-weight:400}
+.block{margin-top:30px}
+.block h2{display:flex;align-items:baseline;gap:8px;padding-left:12px;border-left:6px solid #6d2b8e;
+  font-size:21px;line-height:1.4;color:#6d2b8e;font-weight:700;letter-spacing:.5px}
+.block h2 small{font-size:13px;font-weight:400;color:#5e6e78;letter-spacing:0}
+.block h2 .idx{font-size:17px;color:#8c5ba8}
+.info-panel{margin-top:14px;padding:4px 22px;border:1px solid #d6e4ee;border-radius:5px;background:#f8fbfd}
+.info-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dashed #dce8f0}
+.info-row:last-child{border-bottom:0}
+.info-row .label{flex:none;width:112px;color:#1b66a3;font-weight:700}
+.info-row .label.orange{color:#a96200}
+.info-row .value{flex:1;color:#26343d;font-size:15px;line-height:1.9}
+.info-row .value.long{line-height:1.95}
+.expr{flex:none;align-self:center;padding:1px 8px;border-radius:2px;background:#eaf6fd;color:#247ba9;
+  font:11px/1.8 Consolas,"Courier New",monospace;white-space:nowrap}
+.edit-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:11px 14px;background:#fff;
+  border:1px dashed #c8dce8;border-radius:4px;font-size:13px;color:#5c6f7b}
+.field{height:36px;padding:0 11px;border:1px solid #c9dbe7;border-radius:4px;background:#fff;color:#26343d;
+  outline:0;font-size:14px;transition:border-color .2s,box-shadow .2s}
+.field:focus{border-color:#7ab5d5;box-shadow:0 0 0 3px rgba(36,123,169,.10)}
+.edit-strip .field{flex:1;min-width:180px;max-width:360px}
+.hint{font-size:12px;color:#8fa2ae}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.card{padding:16px 16px 15px;border:1px solid #dbe7ef;border-top:3px solid #6d2b8e;border-radius:5px;background:#fff;min-width:0}
+.card:nth-child(2){border-top-color:#2e8b57}
+.card:nth-child(3){border-top-color:#d9822b}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#f2e9f8;color:#6d2b8e;
+  font:11px Consolas,monospace;letter-spacing:.3px}
+.card:nth-child(2) .tag{background:#e8f4ed;color:#25724a}
+.card:nth-child(3) .tag{background:#fbeee0;color:#a85c11}
+.card h3{margin:8px 0 10px;font-size:17px;color:#1b2b35}
+.promo-box{height:140px;border:1px solid #dce8f0;border-radius:4px;overflow:hidden;background:#f1f7fb;margin-bottom:10px}
+.promo-box img{width:100%;height:100%;object-fit:cover}
+.promo-empty{display:grid;place-items:center;height:100%;padding:10px;text-align:center;color:#8aa0ad;font-size:12px}
+.card-text{margin:0 0 8px;color:#4b5f6c;font-size:13px;line-height:1.7}
+.code-hint{margin:10px 0 0;padding:5px 8px;border-radius:3px;background:#eef6fb;color:#3b7ca1;
+  font:11px/1.6 Consolas,monospace;word-break:break-all}
+.counter{margin:2px 0 12px;font-size:38px;line-height:1.2;font-weight:700;color:#2e8b57}
+.btn{height:35px;padding:0 15px;border:0;border-radius:4px;font-size:13px;font-weight:700;transition:background .2s,transform .2s}
+.btn+.btn{margin-left:6px}
+.btn:hover{transform:translateY(-1px)}
+.btn.green{background:#2e8b57;color:#fff}
+.btn.green:hover{background:#25724a}
+.btn.orange{background:#e08a2a;color:#fff}
+.btn.orange:hover{background:#c7771d}
+.btn.ghost{background:#edf4f9;color:#245b7a;border:1px solid #c9dce8}
+.btn.ghost:hover{background:#e2eef7}
+.status-row{display:flex;align-items:center;gap:10px;padding:8px 0}
+.status-off{width:55px;flex:none;color:#4b7fa0;font:12px Consolas,monospace}
+.pill{display:inline-block;padding:2px 12px;border-radius:999px;background:#e7f5ed;color:#25724a;font-size:12px}
+.pill.off{background:#fdecec;color:#b4463e}
+.computed-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,.8fr);gap:16px;margin-top:14px;align-items:start}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:12px}
+.stat{padding:12px 8px;text-align:center;border:1px solid #dce8f1;border-radius:5px;background:#f8fbfd}
+.stat b{display:block;font-size:23px;line-height:1.35;color:#1a6780;font-weight:700}
+.stat span{display:block;margin-top:2px;font-size:11px;color:#7f929e}
+.data-table{width:100%;border-collapse:collapse;font-size:13px}
+.data-table th{padding:8px 9px;text-align:left;background:#eef6fa;color:#42758f;font-size:12px;font-weight:700;border-bottom:1px solid #d6e4ee}
+.data-table td{padding:8px 9px;border-bottom:1px solid #e4edf4;color:#334955}
+.data-table tr:last-child td{border-bottom:0}
+.mini{height:27px;padding:0 10px;border:1px solid #b7d4e4;border-radius:3px;background:#f3f9fd;color:#236b8f;font-size:12px}
+.mini:hover{background:#e5f2fb}
+.computed-side{padding:15px 17px;border:1px solid #d9e5ee;border-radius:5px;background:#f8fbfd}
+.computed-side h3{font-size:16px;color:#1f4f6d;margin-bottom:7px}
+.computed-side p{margin:0 0 9px;font-size:12px;line-height:1.85;color:#657b88}
+.cache-note{color:#4d6573}
+.cache-note b{color:#d07a21}
+.watch-layout{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+.watch-panel{padding:15px 17px;border:1px solid #d9e5ee;border-radius:5px;background:#fbfdfe;min-width:0}
+.field-label{display:block;margin:0 0 6px;color:#4f6878;font-size:12px}
+.watch-panel .field{width:100%;margin-bottom:13px}
+.stock-now{font-size:15px;color:#2b4250;margin-bottom:10px}
+.stock-now b{font-size:24px;color:#2e8b57}
+.watch-note{margin:10px 0 0;font-size:11px;color:#8a9ba7}
+.log-panel{padding-bottom:10px}
+.log-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;border-bottom:1px solid #e0ebf2;color:#4f6878;font-size:13px}
+.link-btn{border:0;background:transparent;color:#3279a8;font-size:12px;text-decoration:underline}
+.log-list{list-style:none;max-height:175px;overflow:auto;padding-top:6px}
+.log-list li{padding:4px 0;font-size:12px;line-height:1.7;color:#5a7180;border-bottom:1px dashed #e3edf4}
+.log-list li:last-child{border-bottom:0}
+.log-list li.warn{color:#b35c1d}
+.log-empty{color:#9aabb6!important;border-bottom:0!important}
+.demo-form{margin-top:14px;padding:16px 18px;border:1px solid #d9e5ee;border-radius:5px;background:#fbfdfe}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;align-items:end}
+.form-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#4f6878}
+.form-grid .field{width:100%}
+.form-grid .check{flex-direction:row;align-items:center;gap:7px;grid-column:1/-1;color:#5c7380}
+.form-grid .check input{width:15px;height:15px;accent-color:#2e8b57}
+.form-grid .btn{justify-self:start;grid-column:1/-1;min-width:130px}
+.form-result{margin:10px 0 0;font-size:12px;color:#2e8b57}
+.demo-footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:30px;padding-top:14px;
+  border-top:1px solid #e1eaf1;color:#98a8b3;font-size:11px}
+@media (max-width:900px){
+  .screen{padding:20px 22px 28px}
+  .cards{grid-template-columns:1fr}
+  .computed-layout,.watch-layout{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .form-grid{grid-template-columns:1fr}
+  .demo-head h1{font-size:26px}
+}
+@media (max-width:560px){
+  .screen{max-width:calc(100vw - 16px);padding:16px 14px 24px;margin-top:10px}
+  .demo-head h1{font-size:22px}
+  .info-row{flex-wrap:wrap;gap:4px 10px}
+  .info-row .label{width:92px}
+  .expr{display:none}
+  .block h2{font-size:18px}
+  .block h2 small{font-size:12px}
+  .demo-footer{display:block}
+  .demo-footer span+span{display:block;margin-top:3px}
+}
+
+</style>
+</head>
+<body>
+<div class="screen" id="app" v-cloak>
+  <div class="top-links">
+    <a href="index.html">返回首页</a><span class="sep">|</span>
+    <a href="#binding">数据绑定</a><span class="sep">|</span>
+    <a href="#directives">Vue 指令</a><span class="sep">|</span>
+    <a href="#computed">计算属性</a><span class="sep">|</span>
+    <a href="#watchers">监听器</a>
+  </div>
+
+  <header class="demo-head">
+    <div class="title-line">
+      <img class="title-logo" src="images/logo-mark.png" alt="虎跃快客 标志">
+      <h1>虎跃快客 <span>- Vue 3 核心特性演示</span></h1>
+    </div>
+    <p class="sub">VUE 3 · <b>数据绑定</b> / <b>指令</b> / <b>计算属性</b> / <b>监听器</b> / <b>表单</b></p>
+  </header>
+
+  <!-- ==================== 一、数据绑定 ==================== -->
+  <section class="block" id="binding">
+    <h2><span class="idx">一、</span>数据绑定 <small>（双大括号语法）</small></h2>
+    <div class="info-panel">
+      <div class="info-row"><span class="label">公司名称：</span><span class="value">{{ companyName }}</span><span class="expr" v-pre>{{ companyName }}</span></div>
+      <div class="info-row"><span class="label">成立时间：</span><span class="value">{{ foundedAt }}</span><span class="expr" v-pre>{{ foundedAt }}</span></div>
+      <div class="info-row"><span class="label orange">公司简介：</span><span class="value long">{{ companyIntro }}</span><span class="expr" v-pre>{{ companyIntro }}</span></div>
+      <div class="info-row"><span class="label">联系电话：</span><span class="value">{{ phone }}</span><span class="expr" v-pre>{{ phone }}</span></div>
+      <div class="info-row"><span class="label">营运车辆：</span><span class="value">{{ fleetSize }}</span><span class="expr" v-pre>{{ fleetSize }}</span></div>
+    </div>
+    <div class="edit-strip">
+      <label for="companyInput">试试修改公司名称：</label>
+      <input id="companyInput" class="field" v-model="companyName" maxlength="30" placeholder="输入新的公司名称">
+      <span class="hint">输入后，上方数据会实时变化；监听器日志也会记录这次修改。</span>
+    </div>
+  </section>
+
+  <!-- ==================== 二、Vue 指令 ==================== -->
+  <section class="block" id="directives">
+    <h2><span class="idx">二、</span>Vue 指令 <small>（DOM 动态控制）</small></h2>
+    <div class="cards">
+      <div class="card">
+        <span class="tag">v-bind</span>
+        <h3>属性绑定</h3>
+        <div class="promo-box">
+          <img v-if="currentPromo.img" :src="currentPromo.img" :alt="currentPromo.title">
+          <div v-else class="promo-empty">暂无推荐图片，可在 images 目录放入图片素材</div>
+        </div>
+        <p class="card-text">{{ currentPromo.title }} · {{ currentPromo.note }}</p>
+        <p class="code-hint">:src="currentPromo.img"</p>
+        <button class="btn green" type="button" @click="nextPromo">换一张图</button>
+      </div>
+      <div class="card">
+        <span class="tag">v-on</span>
+        <h3>事件绑定</h3>
+        <div class="counter">{{ count }}</div>
+        <button class="btn green" type="button" @click="count++">点击 +1</button>
+        <button class="btn ghost" type="button" @click="count = 0">重置</button>
+        <p class="code-hint">@click="count++"</p>
+      </div>
+      <div class="card">
+        <span class="tag">v-if / v-show</span>
+        <h3>显示控制</h3>
+        <div class="status-row"><span class="status-off">v-if</span><span class="pill" v-if="showPanel">显示中</span><span class="pill off" v-else>已隐藏</span></div>
+        <div class="status-row"><span class="status-off">v-show</span><span class="pill" v-show="showPanel">显示中</span></div>
+        <button class="btn green" type="button" @click="showPanel = !showPanel">{{ showPanel ? '切换为隐藏' : '切换为显示' }}</button>
+        <p class="code-hint">v-if="showPanel" / v-show="showPanel"</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 三、计算属性 ==================== -->
+  <section class="block" id="computed">
+    <h2><span class="idx">三、</span>计算属性 <small>（基于依赖缓存的派生数据）</small></h2>
+    <div class="computed-layout">
+      <div class="computed-main">
+        <div class="stats">
+          <div class="stat"><b>{{ totalStock }}</b><span>余票（张）</span></div>
+          <div class="stat"><b>{{ activeRoutes }}</b><span>在售线路（条）</span></div>
+          <div class="stat"><b>{{ totalValue }}</b><span>余票总价值（元）</span></div>
+          <div class="stat"><b>{{ stockStatus }}</b><span>余票状态</span></div>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr><th>线路</th><th>票价（元）</th><th>余票（张）</th><th>操作</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(item, index) in routes" :key="item.name">
+              <td>{{ item.name }}</td>
+              <td>¥{{ item.price }}</td>
+              <td>{{ item.stock }} 张</td>
+              <td><button class="mini" type="button" @click="addStock(item)">+1 张</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <aside class="computed-side">
+        <h3>为什么用 computed？</h3>
+        <p>余票总数、在售线路数、余票总价值都由 routes 自动计算；只要 routes 不变，多次读取就会使用缓存。</p>
+        <p class="cache-note">无关数据已修改 <b>{{ unrelatedCount }}</b> 次</p>
+        <button class="btn ghost" type="button" @click="unrelatedCount++">修改无关数据</button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== 四、监听器 ==================== -->
+  <section class="block" id="watchers">
+    <h2><span class="idx">四、</span>监听器 <small>（响应数据变化）</small></h2>
+    <div class="watch-layout">
+      <div class="watch-panel">
+        <label class="field-label" for="watchCompany">修改公司名称（watch 监听 companyName）</label>
+        <input id="watchCompany" class="field" v-model="companyName" maxlength="30" placeholder="输入新的公司名称">
+        <label class="field-label">修改余票数量（watch 监听 totalStock）</label>
+        <div class="stock-now">当前总余票：<b>{{ totalStock }}</b> 张</div>
+        <button class="btn green" type="button" @click="adjustTotal(1)">余票 +1</button>
+        <button class="btn orange" type="button" @click="adjustTotal(-1)">余票 -1</button>
+        <p class="watch-note">右侧日志会记录数据变化前后的值。</p>
+      </div>
+      <div class="watch-panel log-panel">
+        <div class="log-head"><span>监听日志</span><button class="link-btn" type="button" @click="logs = []">清空</button></div>
+        <ul class="log-list">
+          <li v-if="logs.length === 0" class="log-empty">监听器已启动，等待数据变化…</li>
+          <li v-for="(entry, index) in logs" :key="index" :class="entry.kind">{{ entry.text }}</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 五、表单元素 ==================== -->
+  <section class="block" id="form">
+    <h2><span class="idx">五、</span>表单元素 <small>（v-model 双向绑定）</small></h2>
+    <form class="demo-form" @submit.prevent="submitForm">
+      <div class="form-grid">
+        <label>姓名
+          <input class="field" v-model.trim="form.name" placeholder="请输入姓名" required>
+        </label>
+        <label>联系电话
+          <input class="field" v-model.trim="form.phone" placeholder="请输入联系电话" required>
+        </label>
+        <label>意向线路
+          <select class="field" v-model="form.item">
+            <option v-for="item in routes" :key="item.name" :value="item.name">{{ item.name }}</option>
+          </select>
+        </label>
+        <label>使用日期
+          <input class="field" type="date" v-model="form.date">
+        </label>
+        <label class="check"><input type="checkbox" v-model="form.agree"> 我已阅读并同意相关服务说明</label>
+        <button class="btn green" type="submit">提交预约</button>
+      </div>
+      <p class="form-result" v-if="formMessage">{{ formMessage }}</p>
+      <p class="form-result" v-else>填写后点击提交，体验 v-model 与表单事件。</p>
+    </form>
+  </section>
+
+  <footer class="demo-footer">
+    <span>虎跃快客 · Vue 3 核心特性演示</span>
+    <span>数据绑定 / 指令 / 计算属性 / 监听器 / 表单</span>
+  </footer>
+</div>
+
+<script src="./assets/vue3.js"></script>
+<script>
+Vue.createApp({
+  data() {
+    return {"companyName": "虎跃快客集团有限公司", "foundedAt": "1999年2月1日", "companyIntro": "虎跃快客深耕城际客运多年，以诚信为根本、以质量为效益，为旅客提供安全、准点、舒适的出行服务。", "phone": "96669", "fleetSize": "156 辆", "routes": [{"name": "沈阳—大连", "price": 92, "stock": 18}, {"name": "沈阳—鞍山", "price": 38, "stock": 25}, {"name": "沈阳—抚顺", "price": 25, "stock": 32}, {"name": "沈阳—本溪", "price": 32, "stock": 12}, {"name": "沈阳—丹东", "price": 68, "stock": 8}], "showPanel": true, "count": 0, "promoIndex": 0, "promos": [{"img": "images/banner.jpg", "title": "诚信为根本，质量是效益", "note": "本地图片 · :src 绑定"}, {"img": "images/banner2.jpg", "title": "虎跃快客，品质出行", "note": "本地图片 · :src 绑定"}, {"img": "images/banner3.jpg", "title": "虎跃专车，点对点接送", "note": "本地图片 · :src 绑定"}], "unrelatedCount": 0, "logs": [], "form": {"name": "", "phone": "", "item": "沈阳—大连", "date": "", "agree": false}, "formMessage": ""};
+  },
+  computed: {
+    totalStock() { return this.routes.reduce((sum, item) => sum + Number(item.stock || 0), 0); },
+    activeRoutes() { return this.routes.filter((item) => Number(item.stock) > 0).length; },
+    totalValue() { return this.routes.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.stock || 0), 0); },
+    stockStatus() {
+      const n = this.totalStock;
+      return n > 30 ? '充足' : (n > 0 ? '紧张' : '售罄');
+    },
+    currentPromo() {
+      return this.promos[this.promoIndex] || { img: '', title: '暂无推荐', note: '可在素材目录放入图片' };
+    }
+  },
+  watch: {
+    companyName(newVal, oldVal) {
+      this.pushLog('公司名称', oldVal, newVal);
+    },
+    totalStock(newVal, oldVal) {
+      this.pushLog('总余票', oldVal + ' 张', newVal + ' 张');
+    }
+  },
+  methods: {
+    nextPromo() {
+      this.promoIndex = (this.promoIndex + 1) % this.promos.length;
+    },
+    addStock(item) {
+      item.stock = Number(item.stock) + 1;
+    },
+    adjustTotal(delta) {
+      const target = this.routes.find((item) => Number(item.stock) + delta >= 0);
+      if (target) {
+        target.stock = Number(target.stock) + delta;
+      } else {
+        this.logs.unshift({ kind: 'warn', text: '余票已为 0，未做调整。' });
+        if (this.logs.length > 12) this.logs.splice(12);
+      }
+    },
+    pushLog(name, oldVal, newVal) {
+      this.logs.unshift({ kind: 'log', text: '[' + new Date().toLocaleTimeString() + '] ' + name + ' 从 ' + oldVal + ' 变为 ' + newVal });
+      if (this.logs.length > 12) this.logs.splice(12);
+    },
+    submitForm() {
+      this.formMessage = '已提交：' + this.form.name + '，' + this.form.item + '，联系电话 ' + this.form.phone + '。';
+    }
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

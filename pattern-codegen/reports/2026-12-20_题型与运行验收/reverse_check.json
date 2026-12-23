@@ -1,0 +1,79 @@
+[
+ {
+  "id": "t6-fill",
+  "form": "fill",
+  "compile": "error",
+  "run": {
+   "state": "skip",
+   "stdout": "",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "编译不过：第10行 error C2065: “__________”: 未声明的标识符",
+   "还有没填完的空位 ______"
+  ],
+  "notes": "后端按差异补的"
+ },
+ {
+  "id": "t7-fill",
+  "form": "fill",
+  "compile": "error",
+  "run": {
+   "state": "skip",
+   "stdout": "",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "编译不过：第13行 error C2065: “__________”: 未声明的标识符",
+   "还有没填完的空位 ______",
+   "编译警告：赋值会丢精度或截断"
+  ],
+  "notes": "后端按差异补的"
+ },
+ {
+  "id": "t8-fix",
+  "form": "fix",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入正整数n：0的阶乘为：0\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "末尾缺少改错说明注释块",
+   "改错说明没有逐条列",
+   "生成警告：步骤注释（每个主要步骤前要有 // 中文注释）",
+   "编译警告：格式串和参数类型不匹配（如 %.2f 传了 int，输出必错）"
+  ],
+  "notes": "模型自己写的"
+ },
+ {
+  "id": "t9-fix",
+  "form": "fix",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入5个整数：平均值为：1.40\n高于平均值的人数：5\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "末尾缺少改错说明注释块",
+   "条件判断里把 == 写成了 =",
+   "生成警告：步骤注释（每个主要步骤前要有 // 中文注释）",
+   "编译警告：格式串和参数类型不匹配（如 %.2f 传了 int，输出必错）"
+  ],
+  "notes": "模型自己写的"
+ }
+]

@@ -1,0 +1,56 @@
+[
+ {
+  "id": "t10-plain",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "",
+  "stdout": "100以内的完数：\n6\n28\n完数个数：2\n"
+ },
+ {
+  "id": "t11-plain",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "12 18\n",
+  "stdout": "请输入两个正整数：最大公约数为：6\n最小公倍数为：36\n"
+ },
+ {
+  "id": "t6-fill",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "4\n2 3 8 7\n",
+  "stdout": "请输入正整数个数n：请输入第1个整数：请输入第2个整数：请输入第3个整数：请输入第4个整数：偶数个数：2\n偶数之和为：10\n"
+ },
+ {
+  "id": "t7-fill",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "3\n1.5 9.25 4\n",
+  "stdout": "请输入数的个数n：请输入第1个数：请输入第2个数：请输入第3个数：最大值为：9.25\n"
+ },
+ {
+  "id": "t8-fix",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "5\n",
+  "stdout": "请输入正整数n：5的阶乘为：120\n"
+ },
+ {
+  "id": "t9-fix",
+  "compile": "ok",
+  "errors": [],
+  "diag": [],
+  "run": "ok",
+  "stdin": "60 70 80 90 100\n",
+  "stdout": "请输入5个整数：平均值为：80.00\n高于平均值的人数：2\n"
+ }
+]

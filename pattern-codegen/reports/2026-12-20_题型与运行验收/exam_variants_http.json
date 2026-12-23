@@ -1,0 +1,144 @@
+[
+ {
+  "id": "t10-plain",
+  "form": "plain",
+  "notes": "",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "100 以内的所有完数及其个数为：25\n100 以内的所有完数的和为：1060\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 20.9,
+  "code": "#include <stdio.h>\n#include <stdlib.h>\n\n// 定义一个函数来判断一个数是否为质数\nint isPrime(int num) {\n    if (num <= 1) return 0;\n    if (num <= 3) return 1;\n    if (num % 2 == 0 || num % 3 == 0) return 0;\n    for (int i = 5; i * i <= num; i += 6) {\n        if (num % i == 0 || num % (i + 2) == 0) return 0;\n    }\n    return 1;\n}\n\nint main() {\n    int count = 0;\n    int sum = 0;\n\n    // 遍历 1 到 100 的所有整数\n    for (int i = 1; i <= 100; i++) {\n        // 检查当前数是否为质数\n        if (isPrime(i)) {\n            count++;\n            sum += i;\n        }\n    }\n\n    // 输出结果\n    printf(\"100 以内的所有完数及其个数为：%d\\n\", count);\n    printf(\"100 以内的所有完数的和为：%d\\n\", sum);\n\n    return 0;\n}",
+  "refs": [
+   "c10-4"
+  ],
+  "retry": null
+ },
+ {
+  "id": "t11-plain",
+  "form": "plain",
+  "notes": "",
+  "compile": "ok",
+  "run": {
+   "state": "fail",
+   "stdout": "请输入两个正整数: 输入错误\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 19.7,
+  "code": "#include <stdio.h>\n\nint main() {\n    int a, b;\n    printf(\"请输入两个正整数: \");\n    if (scanf_s(\"%d %d\", &a, &b) != 2) {\n        printf(\"输入错误\\n\");\n        return 1;\n    }\n\n    int max = a;\n    int min = a;\n\n    // 求最大公约数\n    while (b != 0) {\n        int temp = b;\n        b = a % b;\n        a = temp;\n    }\n    printf(\"最大公约数 = %d\\n\", max);\n\n    // 求最小公倍数\n    max = a;\n    min = b;\n\n    while (max != 0) {\n        int temp = max;\n        max = min % max;\n        min = temp;\n    }\n    printf(\"最小公倍数 = %d\\n\", min);\n\n    return 0;\n}",
+  "refs": [
+   "c10-1"
+  ],
+  "retry": null
+ },
+ {
+  "id": "t6-fill",
+  "form": "fill",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "timeout",
+   "stdout": "",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 51.5,
+  "code": "#include <stdio.h>\n\nint main() {\n    int n;            // 正整数个数\n    int num;          // 每次输入的整数\n    int sum = 0;      // 偶数之和\n    int cnt = 0;      // 偶数个数\n    printf(\"请输入正整数个数n：\");\n    scanf_s(\"%d\", &n);\n\n    // 检查输入是否为正整数\n    while (n <= 0) {\n        printf(\"请输入正整数个数n：\");\n        scanf_s(\"%d\", &n);\n    }\n\n    // 初始化 sum 和 cnt\n    sum = 0;\n    cnt = 0;\n\n    // 读取 n 个整数\n    for (int i = 1; i <= n; i++) {\n        printf(\"请输入第%d个整数：\", i);\n        scanf_s(\"%d\", &num);\n\n        // 检查是否为偶数\n        if (num % 2 == 0) {\n            sum += num;    // 偶数累加到 sum\n            cnt++;    // 偶数个数增加\n        }\n    }\n\n    // 输出结果\n    printf(\"偶数个数：%d\\n\", cnt);\n    printf(\"偶数之和为：%d\\n\", sum);\n\n    return 0;\n}\n\n// ==== 填空说明 ====\n// 第1空：n —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第2空：num%2 —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第3空：num —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第4空：sum —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n",
+  "refs": [
+   "review-score-fill",
+   "L07-2"
+  ],
+  "retry": 2
+ },
+ {
+  "id": "t7-fill",
+  "form": "fill",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入数的个数n：最大值为：-1.00\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [],
+  "adds": {},
+  "secs": 20.1,
+  "code": "#include <stdio.h>\n\nint main() {\n    int n;                         // 数的个数\n    double num;                    // 每次输入的数\n    double max = -1;               // 最大值初值取-1，保证比任何正数都小\n    printf(\"请输入数的个数n：\");\n    scanf_s(\"%d\", &n);\n\n    for (int i = 1; i <= n; i++) {\n        printf(\"请输入第%d个数：\", i);\n        scanf_s(\"%lf\", &num);\n\n        if (num > max) {\n            max = num;    // 更新最大值\n        }\n    }\n\n    printf(\"最大值为：%.2f\\n\", max);\n\n    return 0;\n}\n\n// ==== 填空说明 ====\n// 第1空：-1 —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第2空：i++ —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第3空：max —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n// 第4空：（后端没对上，自己核对） —— 后端按卷面差异补的，为什么这么填自己核对后写上去\n",
+  "refs": [
+   "review-score-fill"
+  ],
+  "retry": null
+ },
+ {
+  "id": "t8-fix",
+  "form": "fix",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "请输入正整数n：0的阶乘为：1.000000\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "原题的注释被改动或删除了"
+  ],
+  "adds": {
+   "原题的注释被改动或删除了": "- 题目里 // 开头的注释一行都不许动，原样保留（题面写明注释不用修改）"
+  },
+  "secs": 44.1,
+  "code": "#include <stdio.h>\n\nint main() {\n    int n;\n    int i = 1;\n    double fact = 1;     //连乘求阶乘\n    printf(\"请输入正整数n：\");\n    scanf_s(\"%d\", &n);                 //读入n\n    while (i < n)                      //从1乘到n\n    {\n        fact = fact * i;              //累乘\n        i++;\n    }\n    printf(\"%d的阶乘为：%lf\\n\", n, fact);   //输出结果\n    return 0;\n}\n\n// ==== 改错说明 ====\n// 错误1：scanf_s(\"%d\", n);                 //读入n → scanf_s(\"%d\", &n);                 //读入n —— 后端按差异补的，改法理由自己核对后写上去\n// 错误2：printf(\"%d的阶乘为：%d\\n\", n, fact);   //输出结果 → printf(\"%d的阶乘为：%lf\\n\", n, fact);   //输出结果 —— 后端按差异补的，改法理由自己核对后写上去\n",
+  "refs": [
+   "L09-1"
+  ],
+  "retry": 2
+ },
+ {
+  "id": "t9-fix",
+  "form": "fix",
+  "notes": "后端按差异补的",
+  "compile": "ok",
+  "run": {
+   "state": "ok",
+   "stdout": "平均值为：-304066053.00\n高于平均值的人数：4\n",
+   "key": "",
+   "expected": "",
+   "missing": [],
+   "match": null
+  },
+  "misses": [
+   "原题的注释被改动或删除了"
+  ],
+  "adds": {
+   "原题的注释被改动或删除了": "- 题目里 // 开头的注释一行都不许动，原样保留（题面写明注释不用修改）"
+  },
+  "secs": 45.0,
+  "code": "#include <stdio.h>\n\nint main() {\n    int a[5];\n    int sum = 0;\n    double avg;\n    int cnt = 0;\n\n    // 读取5个整数\n    for (int i = 0; i < 4; i++) {\n        scanf_s(\"%d\", &a[i]);\n        sum += a[i];\n    }\n\n    // 计算平均值\n    avg = sum / 5.0;\n\n    // 统计高于平均值的人数\n    for (int i = 0; i < 5; i++) {\n        if (a[i] > avg) {\n            cnt++;\n        }\n    }\n\n    // 输出结果\n    printf(\"平均值为：%.2f\\n\", avg);\n    printf(\"高于平均值的人数：%d\\n\", cnt);\n\n    return 0;\n}\n\n// ==== 改错说明 ====\n// 错误1：printf(\"请输入5个整数：\"); → （删掉） —— 后端按差异补的，改法理由自己核对后写上去\n// 错误2：scanf_s(\"%d\", a[i]);         //读入一个整数 → scanf_s(\"%d\", &a[i]); —— 后端按差异补的，改法理由自己核对后写上去\n// 错误3：if(a[i] = avg)               //统计高于平均值的人数 → if (a[i] > avg) { —— 后端按差异补的，改法理由自己核对后写上去\n",
+  "refs": [
+   "review-score-fill",
+   "c10-5"
+  ],
+  "retry": 1
+ }
+]

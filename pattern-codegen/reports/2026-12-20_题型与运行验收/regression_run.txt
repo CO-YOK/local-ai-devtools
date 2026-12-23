@@ -1,0 +1,226 @@
+--- 写法提示注入 ---
+PASS T1 提示 3 条(居中/悬停/方块) | 3 
+PASS T2 提示 2 条(状态切换/点击) | 2 
+PASS T3 提示封顶 4 条 | 4 
+PASS T4 纯 HTML 不塞 CSS 提示 | [] 
+PASS C1 图形提示 2 条 | 2 
+PASS C3 累乘提示 1 条 | 1 
+--- 静态验收 ---
+PASS 正确网页无漏项 | [] 
+PASS 漏项抓到隔行/高亮挂载/切换类未定义 
+PASS 正确 C 无漏项 | [] 
+PASS %c 打印编号被抓 | ["%c 打印编号会变乱码，应打印 '*'"] 
+PASS 非图形题不查 %c | [] 
+PASS 方块题出现 border-radius 被抓 
+PASS 没写 scanf_s 被抓 
+PASS 缺一级标题和段落被抓 | ['一级标题 <h1>', '段落 <p>'] 
+PASS 标题段落齐全不误报 | [] 
+--- 代码块提取 ---
+PASS 完整带围栏 | '<html></html>' 
+PASS 提前停只剩半截围栏 | '<html></html>' 
+PASS 截断且无收尾围栏 | '<html><body>xx' 
+PASS 散文+开围栏 | '<html><body>' 
+PASS 模型没打围栏 | '<html></html>' 
+--- 生成刹车 ---
+PASS 网页出现完整 </html> 就停 
+PASS 半截 </html 不停(否则会切在标签中间) 
+PASS 大写 </HTML> 也认 
+PASS 同一行刷 15 次判为死循环 
+PASS 正常表格 4 行不误停 
+PASS 没写完不提前停 
+PASS C 模式不看 </html> 
+PASS C 模式仍防刷屏 
+PASS 收尾标签之后的残留被剪掉 | '<html></html>' 
+--- head/body 结构兜底 ---
+PASS 正文标签被搬出 head 
+PASS 同名标签嵌套时不乱搬 
+PASS head 里的合法标签不动 
+--- 外链契约：锚点 / 承载元素 / 钩子数量 ---
+PASS 锚点齐全时只点缺的那几条 
+PASS 锚点派生清单 {'style.css': ['1.页面顶部导航栏三个链接，当前项高亮；', '2.正文一个 200×200 红色方块，水平居中', '3.鼠标移到方块上背景变蓝；'], 'app.js': ['4.底部按钮“切换主题”，点击后深浅切换。']}
+PASS 没锚点时不刷锚点噪音 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 方块整条丢了能被钩子数抓到 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 承载齐全不误报 | [] 
+PASS 光秃页面点名标签级漏项 
+PASS 钩子抽取不被无空格 HTML 骗到 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 无编号题面不查 | ([], {}) 
+--- 运行时配置 ---
+PASS 没配置时默认 0.5B + cpu 
+PASS runtime_config.json 说了算 
+PASS health 里有模型名 
+--- 确定性后处理三刀 ---
+PASS 方块题的 border-radius:50% 被删掉 
+PASS 非方块题的圆角不动 
+PASS 切换类名补了真规则 
+PASS 补完不再报这条漏项 | [] 
+PASS 再跑一次不重复补 | '<html><head><style>\n    /* 后端补的：JS 切换 .dark-theme 但没有对应样式，先给一条基础写法，请按题目改 */\n    .dark-theme { background: #1a1d23; color: #e6e6e6; }\nbody { backgr 
+PASS active 挂到导航第一个链接 
+PASS 挂上后不再报这条漏项 | [] 
+PASS 本来挂了 active 就不动 | '<html><head><style>.active { color:#fff; } nav ul { display:flex; }</style></head><body><nav><ul><li><a class="active" href="#">首页</a></li><li><a hre 
+PASS 题面没要高亮就不动 | '<html><head><style>.active { color:#fff; } nav ul { display:flex; }</style></head><body><nav><ul><li><a href="#">首页</a></li><li><a href="#">课程</a></l 
+--- 漏项自动补一轮 ---
+PASS 有写法才拼第二轮题面 
+PASS 没写法不重跑 | '' 
+PASS 失败结果不重跑 | '' 
+PASS 漏项更少取第二轮 
+PASS 耗时按两轮之和报 | 45 
+PASS 第二轮更差则保留第一轮 
+PASS 取消后不再补第二轮 | '' 
+--- 问答模式（题面以 ？ 开头）---
+PASS qa 提示词与上限就位 | (True, 600) 
+PASS 答案原样返回 | '太阳系有八颗行星：水星、金星、地球、火星、木星、土星、天王星、海王星。' 
+PASS 问答不跑代码验收 | ([], {}, 'skip') 
+PASS 没漏项就不会白花一轮 | '' 
+PASS 答案里的围栏不被剥掉 | '例子 ```c\nint a = 1;\n``` 就这些' 
+PASS 空回复仍算失败 | False 
+PASS 截断标记仍透传 | True 
+PASS qa 走非网页路径不补样式 | '太阳系有八颗行星：水星、金星、地球、火星、木星、土星、天王星、海王星。' 
+--- 知识库 / 题库：统一接入契约 ---
+PASS retrieval 模块可用 | True 
+PASS 中文取二元组 
+PASS 英文标识符整词保留 
+PASS 下划线词再拆一层 
+PASS 空串安全 | [] 
+PASS 读到条目了 
+PASS 所有源的条目字段集合完全一致 | [('expected', 'id', 'input', 'kind', 'points', 'ref', 'score', 'source', 'tags', 'text', 'title', 'topic', 'use')] 
+PASS 内部字段不外泄（_toks 不进响应） 
+PASS use 一律是列表 
+PASS points 一律是列表 
+PASS score 一律是数字 
+PASS source 都在注册表里 
+PASS 问答只拿到 use=qa 的条目 
+PASS 问答命中 scanf 条目 
+PASS 无关问题不注入（宁缺毋滥） | [] 
+PASS 空查询不炸 | [] 
+PASS 出码只拿到 use=code 且 kind 对得上 
+PASS kind 过滤挡住跨类误注 | [] 
+PASS 网页题能命中 web 类条目 
+PASS 按源名单独取数（注册表驱动） | ['kb'] 
+PASS kb_search / bank_search 旧名字仍可用 | [True, True] 
+PASS 装不下时 ref 整段不给 | '' 
+PASS 要点仍然保留 
+PASS budget=0 等于不注入 | [] 
+PASS 正常预算下 ref 是完整的（不带省略号） 
+PASS ref 与要点里不带裸不安全函数调用 | [] 
+PASS scanf_s 带 %c、%s 的骨架要留提醒 
+PASS 问答 collect_refs 只出知识库条目 
+PASS 问答引用数量遵守上限 
+PASS 出码 collect_refs 只出题库条目 | ['bank'] 
+PASS js 模式按 web 一组检索（样式脚本要求写在同一道题面里） | ['bankweb'] 
+PASS 开关关掉 → 一条都不注入 | [] 
+PASS 问答注入块有资料抬头 
+PASS 问答注入块不带相近题段 | '' 
+PASS C 注入块给参考写法 
+PASS 给了骨架就要禁止照抄标识符 
+PASS 数字或方向不一致 → 不给骨架 
+PASS 不给骨架时要点仍然给 
+PASS 不给骨架就不加禁止照抄警告 | False 
+PASS 参数一致 → 照常给骨架 
+PASS _shape 抽数字与排序方向 | ({'8'}, {'desc'}) 
+PASS _shape 没数字时不误判 | (set(), set()) 
+PASS 网页注入块也给参考骨架 
+PASS 网页骨架同样禁止照抄标识符 
+PASS 参数对不上就不给网页骨架 
+PASS 没命中就不加字 | ('', '') 
+PASS 传了旧形状也不炸 | ('', '') 
+[ai] 找到 VS 编译器, C 代码会真编译验收: Community
+PASS 命中条目随响应回给浮窗 | ['x1'] 
+PASS 问答响应也带 refs 列表 | 'T' 
+PASS 没传 refs 时是空列表而不是缺键 | [] 
+--- C / 网页问答领域路由 ---
+PASS C问答使用C教师提示 
+PASS C问答问题正文保留 
+PASS C问答能检索本地知识 
+PASS 网页问答使用网页教师提示 
+PASS 网页问答能检索Vue知识 
+--- 图片策略：同目录真实图片保留 ---
+PASS 同目录真实图片保留 
+PASS 清单里没有的换成占位块 
+PASS 外链也换占位块 | False 
+PASS 被换掉的 src 记下来 | ['https://x.com/a.jpg', 'images/none.jpg'] 
+PASS 没报清单时一律换占位块 | 4 
+PASS 图片漏项点名文件名 | ['图片 images/none.jpg 在同目录找不到（已换成占位块）'] 
+PASS 没报清单就不查图片 | [] 
+PASS 清单规范化（去 ./、转小写） | ['b.css', 'images/a.jpg'] 
+PASS 没报清单返回 None | None 
+PASS 超长名字丢掉 | set() 
+--- 求和题警告（原来条件写反了） ---
+PASS 没写 scanf 不报警告 | [] 
+PASS 多写了 scanf 才报警告 
+PASS 求和警告只报一次（finish 里那份重复已删） | 1 
+--- Vue 2 四项验收 ---
+PASS 四项齐全无漏项 | [] 
+PASS 模板用了未声明的标识符被抓 
+PASS 缺计算属性被抓 
+PASS 缺监听器被抓 
+PASS Vue 3 题不做 Vue 2 验收 | [] 
+PASS Vue 漏项都有补法 | True 
+--- 练习题1：门户首页验收 ---
+PASS 门户页齐全无漏项 | [] 
+PASS 缺新窗口/刷新当前页被抓 ['新窗口打开（target="_blank"）', '刷新当前页（href=""）']
+PASS 新漏项都有补法 ['新窗口打开（target="_blank"）', '刷新当前页（href=""）']
+PASS 题面五条以上时提示放开到 6 条 6
+--- 动态漏项的补法 ---
+PASS 动态漏项全部有补法 []
+PASS 补法带上了具体名字 
+PASS 未知漏项仍返回空 | {'某条没写法的漏项': ''} 
+--- 同目录清单：assets 下的运行库不再误报 ---
+PASS assets 下的运行库不再误报 | [] 
+PASS 真缺的文件照样报 
+PASS 没报清单时维持旧行为 | True 
+PASS 既没文件也没清单就不查 | [] 
+--- 题库新条目 ---
+PASS js 模式命中数不变（新增条目不抢命中） | ['bankweb'] 
+PASS 门户题面能命中五段版式骨架 ['web-portal-5block']
+PASS 门户骨架真的给了参考写法 
+PASS 考纲页题面能命中 Vue 骨架 ['web-vue2-exam', 'web-vue2-core-demo']
+PASS 新条目字段齐全 | [('expected', 'id', 'input', 'kind', 'points', 'ref', 'score', 'source', 'tags', 'text', 'title', 'topic', 'use')] 
+--- 题型维度：常规 / 填空 / 改错（夹具取自复习题.doc）---
+PASS 复习题一判成填空且空位 5 个 | ('fill', 5) 
+PASS 复习题二判成改错 | 'fix' 
+PASS 算法/应用/综合仍走常规 | ['plain', 'plain', 'plain'] 
+PASS 网页题不参与题型 | 'plain' 
+PASS 没写题型标记时卷面空位也能判填空 | 'fill' 
+PASS 常规题不并卷面代码 | '打印 5 行直角三角形' 
+PASS 手写「题型：常规」也不并卷面代码 | '题型：常规\n打印 5 行直角三角形' 
+PASS 题面只说补全就算填空 | 'fill' 
+PASS 手写「题型：改错」优先于空位 | 'fix' 
+PASS 卷面代码只并一次 | 1 
+PASS 填空卷面注入按空作答约束 
+PASS 提示词要求末尾写填空说明 
+PASS 改错卷面注入说明约束 
+PASS 常规题不注入题型约束 | False 
+PASS 填空/改错的输出上限放宽 | (1100, 700) 
+PASS 模型没写说明时后端按差异补一份 
+PASS 补出来的说明条数和空位一样多 | 5 
+PASS 补出来的说明多数能抠到真正填进去的内容 
+PASS 空位内容按左右锚抠出来 | 'n<=0' 
+PASS 整行只有一个空位时改用上一行当锚 | 'high_cnt++' 
+PASS 模型自己写了就不再补 | False 
+PASS 改错的说明按差异列出错误点 
+PASS 纯花括号行不算一处改动 
+PASS 按考试要求答完的填空没有形态漏项 | [] 
+PASS 按考试要求改完的改错没有形态漏项 | [] 
+PASS 答案里留空位被抓 
+PASS 末尾没写说明注释被抓 
+PASS 说明条数比空位少被抓 
+PASS 整段重写被抓 
+PASS 卷面错码只有一处单等号 | 1 
+PASS 说明注释里引用原错写法不算代码里的错 | 0 
+PASS 错码原样交上来被抓 
+PASS 删掉原题注释被抓 
+PASS 输出比对抹掉空白 | (True, []) 
+PASS 缺行判不一致 | (False, ['80分以上人数：2']) 
+PASS 反向断言命中判不一致 | (False, ['! 3 6 9 12 15']) 
+PASS 没样例的条目不当验收锚点 | None 
+PASS 分数太低的样例不用 | None 
+PASS 题库里的成绩填空带样例并能当锚点 | 'review-score-fill' 
+PASS 填空：题型带进响应 | 'fill' 
+PASS 填空：真跑一次且输出一致 | ('ok', True) 
+PASS 改错：卷面错码跑不完被点名 
+PASS 改错：条件里的单等号被点名 
+PASS 改错：原码照抄交上来会被判没写说明 
+PASS 改错漏项有补法可点 
+PASS 填空：模型漏写的说明由后端补齐 
+PASS 填空：补完就不再报缺说明 | False 
+=== 全部通过 ===

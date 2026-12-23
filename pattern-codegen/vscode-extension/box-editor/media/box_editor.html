@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>盒模型编辑器</title>
+<style>
+* { box-sizing: border-box; }
+:root {
+    /* 颜色一律先取 VS Code 主题变量，取不到（浏览器里打开）就回落到原来的浅色 */
+    --bx-fg: var(--vscode-foreground, #1d2b3a);
+    --bx-bg: var(--vscode-editor-background, #e9eef6);
+    --bx-bar: var(--vscode-editorWidget-background, #ffffff);
+    --bx-side: var(--vscode-sideBar-background, #ffffff);
+    --bx-stage: var(--vscode-editorWidget-background, #dbe3ee);
+    --bx-page: var(--vscode-editor-background, #ffffff);
+    --bx-border: var(--vscode-editorWidget-border, #cfd9e6);
+    --bx-soft: var(--vscode-panel-border, #dbe3ee);
+    --bx-muted: var(--vscode-descriptionForeground, #5b6b7d);
+    --bx-input-bg: var(--vscode-input-background, #ffffff);
+    --bx-input-fg: var(--vscode-input-foreground, #1d2b3a);
+    --bx-input-border: var(--vscode-input-border, #b9c6d8);
+    --bx-btn-bg: var(--vscode-button-secondaryBackground, #f3f7fc);
+    --bx-btn-fg: var(--vscode-button-secondaryForeground, #1d2b3a);
+    --bx-btn-hover: var(--vscode-button-secondaryHoverBackground, #e6eefb);
+    --bx-main-bg: var(--vscode-button-background, #245bd6);
+    --bx-main-fg: var(--vscode-button-foreground, #ffffff);
+    --bx-main-hover: var(--vscode-button-hoverBackground, #1b4bb8);
+    --bx-hover: var(--vscode-list-hoverBackground, #f1f6fd);
+    --bx-list-sel-bg: var(--vscode-list-activeSelectionBackground, #e8542f);
+    --bx-list-sel-fg: var(--vscode-list-activeSelectionForeground, #ffffff);
+    --bx-err: var(--vscode-errorForeground, #c0392b);
+    --bx-focus: var(--vscode-focusBorder, #2f6fd0);
+    --bx-accent: #2f6fd0;
+    --bx-kid: #2f9d6b;
+    --bx-kid-text: #1f7a52;
+    --bx-sel: #e8542f;
+    --bx-sel-rgb: 232, 84, 47;
+    --bx-pick: #8e44ad;
+    --bx-pick-rgb: 142, 68, 173;
+    --bx-ok: #096951;
+    --bx-alpha: .10;
+    --bx-sel-alpha: .12;
+    --bx-pick-alpha: .12;
+    --bx-grid: #f1f4f9;
+}
+body.vscode-dark, body.vscode-high-contrast {
+    --bx-alpha: .20;
+    --bx-sel: #ff8552;
+    --bx-sel-rgb: 255, 122, 69;
+    --bx-sel-alpha: .11;
+    --bx-pick: #c39bd5;
+    --bx-pick-rgb: 179, 126, 220;
+    --bx-pick-alpha: .18;
+    --bx-kid-text: #4ec98f;
+    --bx-ok: #4ec98f;
+    --bx-grid: #30363f;
+    color-scheme: dark;
+}
+body.vscode-light { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+    body:not(.vscode-light) {
+        --bx-alpha: .20;
+        --bx-sel: #ff8552;
+        --bx-sel-rgb: 255, 122, 69;
+        --bx-sel-alpha: .11;
+        --bx-pick: #c39bd5;
+        --bx-pick-rgb: 179, 126, 220;
+        --bx-pick-alpha: .18;
+        --bx-kid-text: #4ec98f;
+        --bx-ok: #4ec98f;
+        --bx-grid: #30363f;
+        color-scheme: dark;
+    }
+}
+/* 新内核才用主题色混出网格线，旧内核走上面写死的浅/深两套 */
+@supports (color: color-mix(in srgb, red 10%, transparent)) {
+    :root { --bx-grid: color-mix(in srgb, var(--bx-fg) 7%, transparent); }
+    body.vscode-dark, body.vscode-high-contrast,
+    body:not(.vscode-light):not(.vscode-high-contrast-light) {
+        --bx-grid: color-mix(in srgb, var(--bx-fg) 7%, transparent);
+    }
+}
+body { margin: 0; font: 13px/1.5 var(--vscode-font-family, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif); color: var(--bx-fg); background: var(--bx-bg); }
+#bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--bx-bar); border-bottom: 1px solid var(--bx-border); }
+#bar label { display: flex; align-items: center; gap: 4px; }
+input[type=text], input[type=number] { padding: 3px 6px; border: 1px solid var(--bx-input-border); border-radius: 3px; font: inherit; color: var(--bx-input-fg); background: var(--bx-input-bg); }
+input[type=number] { width: 78px; }
+select { padding: 3px 6px; border: 1px solid var(--vscode-dropdown-border, var(--bx-input-border)); border-radius: 3px; font: inherit; color: var(--vscode-dropdown-foreground, #1d2b3a); background: var(--vscode-dropdown-background, #ffffff); }
+#dir { width: 380px; }
+button { padding: 4px 10px; border: 1px solid var(--vscode-button-border, var(--bx-input-border)); border-radius: 3px; background: var(--bx-btn-bg); color: var(--bx-btn-fg); font: inherit; cursor: pointer; }
+button:hover { background: var(--bx-btn-hover); }
+button:disabled { opacity: .55; cursor: default; }
+button.main { background: var(--bx-main-bg); border-color: var(--bx-main-bg); color: var(--bx-main-fg); }
+button.main:hover { background: var(--bx-main-hover); }
+button.main:disabled { background: var(--bx-main-bg); opacity: .5; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 1px solid var(--bx-focus); outline-offset: -1px; }
+main { display: flex; align-items: flex-start; gap: 12px; padding: 12px; }
+#stage { flex: 1; overflow: auto; background: var(--bx-stage); padding: 16px; border-radius: 4px; }
+#canvas { position: relative; margin: 0 auto; background-color: var(--bx-page); background-image: linear-gradient(var(--bx-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bx-grid) 1px, transparent 1px); background-size: 20px 20px; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
+.box { position: absolute; border: 1px solid var(--bx-accent); background: rgba(47, 111, 208, var(--bx-alpha)); cursor: move; }
+.box.kid { border-color: var(--bx-kid); background: rgba(47, 157, 107, var(--bx-alpha)); }
+.box.kid .tag { background: var(--bx-kid); }
+.box.free { border-style: dashed; }
+.box.sel { border-color: var(--bx-sel); background: rgba(var(--bx-sel-rgb), var(--bx-sel-alpha)); z-index: 999; }
+.box.sel .tag { background: var(--bx-sel); }
+body.vscode-dark .box.sel, body.vscode-high-contrast .box.sel { outline: 1px solid rgba(255, 255, 255, .16); }
+body.vscode-dark .box.sel .tag, body.vscode-high-contrast .box.sel .tag { color: #1e1e1e; }
+.tag { position: absolute; left: 0; top: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: #fff; background: var(--bx-accent); white-space: nowrap; pointer-events: none; }
+.hd { position: absolute; width: 9px; height: 9px; background: var(--bx-page); border: 1px solid var(--bx-sel); }
+body.vscode-dark .hd, body.vscode-high-contrast .hd { background: #fff; }
+.hd-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.hd-n { left: 50%; top: -5px; margin-left: -5px; cursor: ns-resize; }
+.hd-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.hd-e { right: -5px; top: 50%; margin-top: -5px; cursor: ew-resize; }
+.hd-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.hd-s { left: 50%; bottom: -5px; margin-left: -5px; cursor: ns-resize; }
+.hd-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.hd-w { left: -5px; top: 50%; margin-left: -5px; cursor: ew-resize; }
+#marquee { position: absolute; border: 1px dashed var(--bx-pick); background: rgba(var(--bx-pick-rgb), var(--bx-pick-alpha)); pointer-events: none; z-index: 2000; }
+.fillrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
+.fillrow label { display: flex; align-items: center; gap: 3px; }
+#fillTip { margin: -2px 0 8px; color: var(--bx-muted); font-size: 12px; }
+#side { width: 250px; flex: none; background: var(--bx-side); border: 1px solid var(--bx-border); border-radius: 4px; padding: 10px; }
+#side h2 { margin: 0 0 8px; font-size: 14px; }
+#lyHead { display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }
+#lyHead .caret { color: var(--bx-muted); font-size: 12px; }
+#layers { position: relative; max-height: 260px; overflow-x: hidden; overflow-y: scroll; margin: 0 0 12px; border: 1px solid var(--bx-soft); border-radius: 3px; color: var(--bx-muted); }
+.ly { display: flex; align-items: center; padding: 3px 6px; cursor: pointer; border-bottom: 1px solid var(--bx-soft); color: var(--bx-fg); }
+.ly .tw { flex: none; width: 14px; font-size: 11px; color: var(--bx-muted); }
+.ly .tw:hover { color: var(--bx-sel); }
+.ly .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ly.kid { color: var(--bx-kid-text); }
+.ly.pick { background: rgba(var(--bx-pick-rgb), var(--bx-pick-alpha)); }
+.ly:hover { background: var(--bx-hover); }
+.ly.sel { background: var(--bx-list-sel-bg); color: var(--bx-list-sel-fg); }
+.ly.sel .tw { color: inherit; }
+#pickTip { margin: -6px 0 12px; color: var(--bx-muted); font-size: 12px; }
+#arr { margin: 0 0 12px; }
+#arr .row { display: flex; gap: 6px; margin-bottom: 6px; }
+#arr .row button { flex: 1; white-space: nowrap; }
+#arr label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+#arr input[type=number] { width: 60px; }
+.box.pick { box-shadow: 0 0 0 2px rgba(var(--bx-pick-rgb), .55); }
+#form label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+#form input[type=text] { flex: 1; min-width: 0; }
+#form select { flex: 1; min-width: 0; }
+#form .row { display: flex; gap: 6px; }
+#form .row label { flex: 1; }
+#form .row input[type=number] { width: 100%; }
+#form .row button { flex: 1; white-space: nowrap; }
+#posTip { margin: -2px 0 8px; color: var(--bx-muted); font-size: 12px; }
+#msg { margin: 10px 0 0; color: var(--bx-ok); word-break: break-all; }
+#msg.err { color: var(--bx-err); }
+#ai { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--bx-soft); }
+#ai h2 { margin: 0 0 6px; font-size: 14px; }
+#aiTip { margin: 0 0 6px; color: var(--bx-muted); font-size: 12px; }
+#ai textarea { width: 100%; padding: 4px 6px; border: 1px solid var(--bx-input-border); border-radius: 3px; font: inherit; resize: vertical; color: var(--bx-input-fg); background: var(--bx-input-bg); }
+#ai .row { display: flex; gap: 6px; margin: 6px 0; }
+#ai .row button { flex: 1; white-space: nowrap; }
+#aiOut { margin: 0; padding: 6px; max-height: 160px; overflow: auto; background: var(--vscode-textCodeBlock-background, #f6f9fd); border: 1px solid var(--bx-soft); border-radius: 3px; color: var(--bx-fg); white-space: pre-wrap; word-break: break-all; font: 12px/1.5 Consolas, "Microsoft YaHei UI", monospace; }
+</style>
+</head>
+<body>
+<div id="bar">
+    <button id="btnAdd" class="main">添加盒模型</button>
+    <label>页面宽 <input id="pgW" type="number" min="100" max="6000" value="1024"></label>
+    <label>页面高 <input id="pgH" type="number" min="100" max="12000" value="1000"></label>
+    <label>目录 <input id="dir" type="text" placeholder="盒模型保存到哪个文件夹"></label>
+    <button id="btnLoad">读取</button>
+    <button id="btnSave" class="main">保存</button>
+    <button id="btnExport">导出 JSON</button>
+    <button id="btnClear">清空</button>
+</div>
+<main>
+    <div id="stage"><div id="canvas"></div></div>
+    <div id="side">
+        <h2 id="lyHead"><span>图层</span><span class="caret">▾</span></h2>
+        <div id="layers"></div>
+        <p id="pickTip">按住 Ctrl 点选，或在画布空白处拖出选框多选（可跨父级）</p>
+        <div id="arr" hidden>
+            <h2>排列（已选 <span id="arrN">0</span> 个）</h2>
+            <div class="row">
+                <button data-arr="row">横向排列</button>
+                <button data-arr="col">纵向排列</button>
+                <button data-arr="grid">网格排列</button>
+            </div>
+            <label>网格列数 <input id="arrCols" type="number" min="1" max="20" value="2"></label>
+            <div class="row">
+                <button data-arr="hl">左对齐</button>
+                <button data-arr="hc">水平居中</button>
+                <button data-arr="hr">右对齐</button>
+            </div>
+            <div class="row">
+                <button data-arr="vt">顶对齐</button>
+                <button data-arr="vc">垂直居中</button>
+                <button data-arr="vb">底对齐</button>
+            </div>
+            <div class="row">
+                <button data-arr="dh">横向等距</button>
+                <button data-arr="dv">纵向等距</button>
+            </div>
+        </div>
+        <h2>选中的盒模型</h2>
+        <div id="none">未选中，点画布上的盒模型</div>
+        <div id="form" hidden>
+            <label>名字 <input id="fName" type="text"></label>
+            <label>类型 <select id="fT"></select></label>
+            <div class="row">
+                <label>x <input id="fX" type="number"></label>
+                <label>y <input id="fY" type="number"></label>
+            </div>
+            <div class="row">
+                <label>宽 <input id="fW" type="number" min="8"></label>
+                <label>高 <input id="fH" type="number" min="8"></label>
+            </div>
+            <div class="fillrow">
+                <span>填充方向</span>
+                <label><input id="fUp" type="checkbox"> 上</label>
+                <label><input id="fDown" type="checkbox"> 下</label>
+                <label><input id="fLeft" type="checkbox"> 左</label>
+                <label><input id="fRight" type="checkbox"> 右</label>
+            </div>
+            <label>填充方式 <select id="fFillMode"></select></label>
+            <p id="fillTip"></p>
+            <label>定位方式 <select id="fP"></select></label>
+            <p id="posTip"></p>
+            <div class="row">
+                <button id="btnChild">添加子级</button>
+                <button id="btnDel">删除</button>
+            </div>
+            <div class="row">
+                <button id="btnUp">上移一层</button>
+                <button id="btnDown">下移一层</button>
+            </div>
+        </div>
+        <div id="ai" hidden>
+            <h2>AI 指令</h2>
+            <p id="aiTip"></p>
+            <textarea id="aiReq" rows="3" placeholder="用一句话说这个盒模型里要写什么，例如：写 5 个汽车栏目"></textarea>
+            <div class="row">
+                <button id="btnAi" class="main">生成</button>
+                <button id="btnAiUse" disabled>采用</button>
+                <button id="btnAiDrop" disabled>放弃</button>
+            </div>
+            <pre id="aiOut" hidden></pre>
+        </div>
+        <p id="msg"></p>
+    </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas');
+const MIN = 8;
+const MAX_BOXES = 300;
+const totalCount = () => S.boxes.reduce((n, b) => n + 1 + b.children.length, 0);
+const TYPES = ['图片位', '文字', '导航', '列表', '轮播图', '滚动文字', '滚动图片',
+    '标题', '搜索框', '分隔线', '页脚'];
+const POS = [
+    ['static', '静态（默认）', '静态', '普通盒模型，参与防重叠：不能和别的静态盒模型叠在一起。'],
+    ['relative', '相对定位 relative', '相对', '用途：微调元素位置、给 absolute 子元素做参照父级。最常见组合：父级 position: relative; + 子级 position: absolute;。'],
+    ['absolute', '绝对定位 absolute', '绝对', '用途：角标、下拉菜单、弹层、覆盖层、图标定位。特点：脱离文档流，相对最近的非 static 祖先定位。'],
+    ['fixed', '固定定位 fixed', '固定', '用途：固定导航栏、返回顶部按钮、悬浮客服、全屏遮罩。特点：脱离文档流，通常相对浏览器视口固定。'],
+    ['sticky', '粘性定位 sticky', '粘性', '用途：吸顶标题、吸顶表头、侧边目录。特点：不脱离文档流，滚动到阈值后粘住。注意：需要配合 top/bottom 等阈值，且父容器不能有 overflow: hidden 之类导致失效。']
+];
+const FREE_TIP = '要叠放请先把定位方式改成相对/绝对/固定/粘性';
+const FILL_MODES = [
+    ['free', '不等比（各方向拉满）', '不等比：勾选的方向各自拉满，贴住最近的盒模型或容器边。'],
+    ['ratio', '等比（保持宽高比）', '等比：保持当前宽高比，朝勾选的方向放大到能填的最大状态。'],
+    ['auto', '自适应（扩到最大矩形）', '自适应：不限方向，自动扩到不出界、不重叠的最大矩形。']
+];
+const FILL_ORDER = ['down', 'up', 'right', 'left'];
+const AI_TYPES = ['文字', '列表', '导航', '滚动文字'];
+const AI_KEY = { '文字': 'text', '列表': 'items', '导航': 'nav', '滚动文字': 'news' };
+let aiPending = null;
+let aiBusy = false;
+const normAi = a => {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
+    const out = {};
+    ['text', 'news', 'placeholder', 'button'].forEach(k => {
+        if (typeof a[k] === 'string' && a[k].trim()) out[k] = a[k].trim();
+    });
+    [['slides', 1, 12], ['track', 1, 20]].forEach(kn => {
+        const n = Number(a[kn[0]]);
+        if (Number.isInteger(n) && n >= kn[1] && n <= kn[2]) out[kn[0]] = n;
+    });
+    ['items', 'nav'].forEach(k => {
+        if (!Array.isArray(a[k])) return;
+        const list = a[k].map(x => String(x == null ? '' : x).trim()).filter(x => x);
+        if (list.length) out[k] = list;
+    });
+    return Object.keys(out).length ? out : null;
+};
+const aiShow = a => a.text ? a.text
+    : a.news ? a.news
+    : (a.placeholder || a.button) ? ('占位文字：' + (a.placeholder || '（默认）') + '　按钮：' + (a.button || '（默认）'))
+    : (a.slides || a.track) ? ('张数：轮播 ' + (a.slides || '（默认）') + '　滚动图片 ' + (a.track || '（默认）'))
+    : (a.items || a.nav || []).map((x, i) => (i + 1) + '. ' + x).join('\n');
+const S = { page: { w: 1024, h: 1000 }, boxes: [], sel: null, picks: [] };
+const elOf = new Map();
+let drag = null;
+let layersOpen = true;
+
+const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const posInfo = k => POS.find(p => p[0] === k) || POS[0];
+const free = b => b.pos !== 'static';
+const siblings = b => b.parent ? b.parent.children : S.boxes;
+const container = b => b.parent ? { w: b.parent.w, h: b.parent.h } : { w: S.page.w, h: S.page.h };
+const normFill = f => ({
+    up: !!(f && f.up), down: !!(f && f.down), left: !!(f && f.left), right: !!(f && f.right),
+    mode: f && FILL_MODES.some(m => m[0] === f.mode) ? f.mode : 'free'
+});
+const fillMark = b => {
+    const f = b.fill;
+    if (f.mode === 'auto') return ' ❖';
+    return (f.up ? ' ↑' : '') + (f.down ? ' ↓' : '') + (f.left ? ' ←' : '') + (f.right ? ' →' : '');
+};
+const tagText = b => b.name + ' · ' + b.type + fillMark(b)
+    + (free(b) ? ' · ' + posInfo(b.pos)[2] : '') + (b.children.length ? ' · 子级' + b.children.length : '')
+    + (b.ai ? ' · AI' : '');
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+$('fT').innerHTML = TYPES.map(t => '<option value="' + t + '">' + t + '</option>').join('');
+$('fP').innerHTML = POS.map(p => '<option value="' + p[0] + '">' + p[1] + '</option>').join('');
+$('fFillMode').innerHTML = FILL_MODES.map(m => '<option value="' + m[0] + '">' + m[1] + '</option>').join('');
+
+function msg(text, err) {
+    $('msg').textContent = text;
+    $('msg').className = err ? 'err' : '';
+}
+
+function spec() {
+    const one = b => {
+        const o = {
+            name: b.name, type: b.type, x: b.x, y: b.y, w: b.w, h: b.h, pos: b.pos
+        };
+        const f = b.fill;
+        if (f.mode === 'auto' || f.up || f.down || f.left || f.right) {
+            o.fill = { up: f.up, down: f.down, left: f.left, right: f.right, mode: f.mode };
+        }
+        if (b.bg) o.bg = b.bg;
+        if (b.ai) o.ai = b.ai;
+        if (b.children.length) o.children = b.children.map(one);
+        return o;
+    };
+    return { page: { w: S.page.w, h: S.page.h }, boxes: S.boxes.map(one) };
+}
+
+function grow(r, dir, k) {
+    if (dir === 'down') return { x: r.x, y: r.y, w: r.w, h: r.h + k };
+    if (dir === 'up') return { x: r.x, y: r.y - k, w: r.w, h: r.h + k };
+    if (dir === 'right') return { x: r.x, y: r.y, w: r.w + k, h: r.h };
+    return { x: r.x - k, y: r.y, w: r.w + k, h: r.h };
+}
+
+function reach(b, r, dir) {
+    const c = container(b);
+    const room = dir === 'down' ? c.h - (r.y + r.h)
+        : dir === 'up' ? r.y
+        : dir === 'right' ? c.w - (r.x + r.w)
+        : r.x;
+    let lim = Math.max(0, room);
+    if (lim <= 0 || free(b)) return lim;
+    for (const o of siblings(b)) {
+        if (o === b || free(o)) continue;
+        if (dir === 'down' || dir === 'up') {
+            if (!(o.x < r.x + r.w && r.x < o.x + o.w)) continue;
+            if (dir === 'down' && o.y >= r.y + r.h) lim = Math.min(lim, o.y - (r.y + r.h));
+            if (dir === 'up' && o.y + o.h <= r.y) lim = Math.min(lim, r.y - (o.y + o.h));
+        } else {
+            if (!(o.y < r.y + r.h && r.y < o.y + o.h)) continue;
+            if (dir === 'right' && o.x >= r.x + r.w) lim = Math.min(lim, o.x - (r.x + r.w));
+            if (dir === 'left' && o.x + o.w <= r.x) lim = Math.min(lim, r.x - (o.x + o.w));
+        }
+    }
+    lim = Math.max(0, lim);
+    return blocker(b, grow(r, dir, lim)) ? 0 : lim;
+}
+
+function fillFree(b, r, dirs, order) {
+    let o = { x: r.x, y: r.y, w: r.w, h: r.h };
+    order.forEach(d => {
+        if (dirs[d]) o = grow(o, d, reach(b, o, d));
+    });
+    return o;
+}
+
+function fillRatio(b, r, dirs) {
+    const c = container(b);
+    const hasV = dirs.up || dirs.down, hasH = dirs.left || dirs.right;
+    const ratio = r.w / r.h;
+    const mk = s => {
+        let w = r.w, h = r.h;
+        if (hasV && hasH) { w = r.w * s; h = r.h * s; }
+        else if (hasV) { h = r.h * s; w = h * ratio; }
+        else { w = r.w * s; h = w / ratio; }
+        let x = r.x, y = r.y;
+        if (dirs.left && !dirs.right) x = r.x + r.w - w;
+        else if (dirs.left && dirs.right) x = r.x - (w - r.w) / 2;
+        if (dirs.up && !dirs.down) y = r.y + r.h - h;
+        else if (dirs.up && dirs.down) y = r.y - (h - r.h) / 2;
+        return {
+            x: Math.round(x), y: Math.round(y),
+            w: Math.max(MIN, Math.round(w)), h: Math.max(MIN, Math.round(h))
+        };
+    };
+    const ok = s => {
+        const q = mk(s);
+        return q.x >= 0 && q.y >= 0 && q.x + q.w <= c.w && q.y + q.h <= c.h && !blocker(b, q);
+    };
+    const base = hasV ? r.h : r.w;
+    let lo = 0, hi = Math.max(1, Math.round(Math.max(c.w, c.h) * 4));
+    while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (ok(1 + mid / base)) lo = mid; else hi = mid - 1;
+    }
+    return mk(1 + lo / base);
+}
+
+function fillAuto(b, r) {
+    const all = { up: true, down: true, left: true, right: true };
+    let o = { x: r.x, y: r.y, w: r.w, h: r.h };
+    for (let i = 0; i < 8; i++) {
+        const a = fillFree(b, o, all, ['down', 'up', 'right', 'left']);
+        const d = fillFree(b, o, all, ['right', 'left', 'down', 'up']);
+        const n = a.w * a.h >= d.w * d.h ? a : d;
+        if (n.x === o.x && n.y === o.y && n.w === o.w && n.h === o.h) break;
+        o = n;
+    }
+    return o;
+}
+
+function filled(b, r) {
+    const f = b.fill;
+    if (f.mode === 'auto') return fillAuto(b, r);
+    if (!(f.up || f.down || f.left || f.right)) return r;
+    return f.mode === 'ratio' ? fillRatio(b, r, f) : fillFree(b, r, f, FILL_ORDER);
+}
+
+function applyFill(b) {
+    const r = filled(b, { x: b.x, y: b.y, w: b.w, h: b.h });
+    b.x = r.x;
+    b.y = r.y;
+    b.w = r.w;
+    b.h = r.h;
+}
+
+function clampBox(b) {
+    const c = container(b);
+    b.w = clamp(b.w, MIN, Math.max(MIN, c.w));
+    b.h = clamp(b.h, MIN, Math.max(MIN, c.h));
+    b.x = clamp(b.x, 0, Math.max(0, c.w - b.w));
+    b.y = clamp(b.y, 0, Math.max(0, c.h - b.h));
+}
+
+function settle(b) {
+    b.children.forEach(c => {
+        applyFill(c);
+        clampBox(c);
+    });
+}
+
+function blocker(b, r) {
+    if (free(b)) return null;
+    for (const o of siblings(b)) {
+        if (o === b || free(o)) continue;
+        if (hit(r, o)) return o;
+    }
+    return null;
+}
+
+function overlapPairs() {
+    const out = [];
+    const scan = list => {
+        for (let i = 0; i < list.length; i++) {
+            for (let j = i + 1; j < list.length; j++) {
+                const a = list[i], b = list[j];
+                if (free(a) || free(b)) continue;
+                if (hit(a, b)) out.push(a.name + ' / ' + b.name);
+            }
+        }
+    };
+    scan(S.boxes);
+    S.boxes.forEach(b => { if (b.children.length) scan(b.children); });
+    return out;
+}
+
+function warnOverlap() {
+    const pairs = overlapPairs();
+    if (pairs.length) msg('有重叠：' + pairs.join('、') + '；挪开或' + FREE_TIP, true);
+    return pairs.length;
+}
+
+function candidate(b, x, y, w, h) {
+    const c = container(b);
+    w = clamp(Math.round(w), MIN, Math.max(MIN, c.w));
+    h = clamp(Math.round(h), MIN, Math.max(MIN, c.h));
+    return filled(b, {
+        x: clamp(Math.round(x), 0, Math.max(0, c.w - w)),
+        y: clamp(Math.round(y), 0, Math.max(0, c.h - h)),
+        w: w,
+        h: h
+    });
+}
+
+function tryApply(b, x, y, w, h) {
+    const r = candidate(b, x, y, w, h);
+    const o = blocker(b, r);
+    if (o) return o;
+    b.x = r.x;
+    b.y = r.y;
+    b.w = r.w;
+    b.h = r.h;
+    settle(b);
+    return null;
+}
+
+function sweep(b, make, from, to) {
+    if (from === to) return from;
+    const dir = to > from ? 1 : -1;
+    let last = from;
+    for (let v = from + dir; dir > 0 ? v <= to : v >= to; v += dir) {
+        if (blocker(b, make(v))) break;
+        last = v;
+    }
+    return last;
+}
+
+function slideMove(b, tx, ty) {
+    const p = candidate(b, tx, ty, b.w, b.h);
+    if (!blocker(b, p)) {
+        tryApply(b, p.x, p.y, b.w, b.h);
+        return null;
+    }
+    tryApply(b, sweep(b, v => candidate(b, v, b.y, b.w, b.h), b.x, p.x), b.y, b.w, b.h);
+    tryApply(b, b.x, sweep(b, v => candidate(b, b.x, v, b.w, b.h), b.y, p.y), b.w, b.h);
+    return blocker(b, p);
+}
+
+function slideResize(b, d, c) {
+    if (!tryApply(b, c.x, c.y, c.w, c.h)) return null;
+    const k = d.kind;
+    if (k.length === 2) {
+        const mk = w => {
+            const s = w / d.w0;
+            const ww = d.w0 * s, hh = d.h0 * s;
+            return candidate(b, k.indexOf('w') >= 0 ? d.x0 + d.w0 - ww : d.x0,
+                k.indexOf('n') >= 0 ? d.y0 + d.h0 - hh : d.y0, ww, hh);
+        };
+        const r = mk(sweep(b, mk, b.w, c.w));
+        tryApply(b, r.x, r.y, r.w, r.h);
+    } else if (k === 'e' || k === 'w') {
+        if (k === 'e') {
+            tryApply(b, b.x, b.y, sweep(b, v => candidate(b, b.x, b.y, v, b.h), b.w, c.w), b.h);
+        } else {
+            const x = sweep(b, v => candidate(b, v, b.y, d.x0 + d.w0 - v, b.h), b.x, c.x);
+            tryApply(b, x, b.y, d.x0 + d.w0 - x, b.h);
+        }
+    } else if (k === 's') {
+        tryApply(b, b.x, b.y, b.w, sweep(b, v => candidate(b, b.x, b.y, b.w, v), b.h, c.h));
+    } else {
+        const y = sweep(b, v => candidate(b, b.x, v, b.w, d.y0 + d.h0 - v), b.y, c.y);
+        tryApply(b, b.x, y, b.w, d.y0 + d.h0 - y);
+    }
+    return blocker(b, candidate(b, c.x, c.y, c.w, c.h));
+}
+
+function dropFocus() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.blur) a.blur();
+}
+
+function hiddenHandles(b) {
+    const f = b.fill;
+    if (f.mode === 'auto') return ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const out = [];
+    if (f.down) out.push('s', 'se', 'sw');
+    if (f.up) out.push('n', 'ne', 'nw');
+    if (f.right) out.push('e', 'se', 'ne');
+    if (f.left) out.push('w', 'sw', 'nw');
+    return out;
+}
+
+function render() {
+    canvas.style.width = S.page.w + 'px';
+    canvas.style.height = S.page.h + 'px';
+    canvas.innerHTML = '';
+    elOf.clear();
+    const add = (b, ox, oy) => {
+        const d = document.createElement('div');
+        d.className = 'box' + (b.parent ? ' kid' : '') + (b === S.sel ? ' sel' : '') + (free(b) ? ' free' : '')
+            + (S.picks.indexOf(b) >= 0 ? ' pick' : '');
+        d.style.left = (ox + b.x) + 'px';
+        d.style.top = (oy + b.y) + 'px';
+        d.style.width = b.w + 'px';
+        d.style.height = b.h + 'px';
+        const t = document.createElement('span');
+        t.className = 'tag';
+        t.textContent = tagText(b);
+        d.appendChild(t);
+        d.addEventListener('mousedown', e => startDrag(e, b, 'move'));
+        if (b === S.sel) {
+            const hide = hiddenHandles(b);
+            ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(k => {
+                if (hide.indexOf(k) >= 0) return;
+                const h = document.createElement('div');
+                h.className = 'hd hd-' + k;
+                h.addEventListener('mousedown', e => startDrag(e, b, k));
+                d.appendChild(h);
+            });
+        }
+        canvas.appendChild(d);
+        elOf.set(b, d);
+    };
+    S.boxes.forEach(b => {
+        add(b, 0, 0);
+        b.children.forEach(c => add(c, b.x, b.y));
+    });
+    $('none').hidden = !!S.sel;
+    $('form').hidden = !S.sel;
+    renderLayers();
+    syncArr();
+    syncAi();
+}
+
+function renderLayers() {
+    const box = $('layers');
+    const keep = box.scrollTop;
+    box.innerHTML = '';
+    box.hidden = !layersOpen;
+    $('lyHead').querySelector('.caret').textContent = layersOpen ? '▾' : '▸';
+    if (!S.boxes.length) {
+        box.textContent = '还没有盒模型';
+        return;
+    }
+    const row = (b, depth) => {
+        const d = document.createElement('div');
+        d.className = 'ly' + (b.parent ? ' kid' : '') + (b === S.sel ? ' sel' : '')
+            + (S.picks.indexOf(b) >= 0 ? ' pick' : '');
+        d.style.paddingLeft = (6 + depth * 14) + 'px';
+        d.title = tagText(b);
+        const tw = document.createElement('span');
+        tw.className = 'tw';
+        if (b.children.length) {
+            tw.textContent = b.fold ? '▸' : '▾';
+            tw.title = b.fold ? '展开子级' : '折叠子级';
+            tw.addEventListener('click', e => {
+                e.stopPropagation();
+                b.fold = !b.fold;
+                renderLayers();
+            });
+        }
+        const tx = document.createElement('span');
+        tx.className = 'tx';
+        tx.textContent = tagText(b);
+        d.appendChild(tw);
+        d.appendChild(tx);
+        d.addEventListener('click', e => {
+            dropFocus();
+            if (e.ctrlKey || e.metaKey) togglePick(b); else select(b);
+        });
+        box.appendChild(d);
+        if (!b.fold) b.children.forEach(c => row(c, depth + 1));
+    };
+    S.boxes.forEach(b => row(b, 0));
+    box.scrollTop = keep;
+    const s = box.querySelector('.ly.sel');
+    if (layersOpen && s) {
+        if (s.offsetTop < box.scrollTop) box.scrollTop = s.offsetTop;
+        else if (s.offsetTop + s.offsetHeight > box.scrollTop + box.clientHeight) {
+            box.scrollTop = s.offsetTop + s.offsetHeight - box.clientHeight;
+        }
+    }
+}
+
+$('lyHead').addEventListener('click', () => {
+    layersOpen = !layersOpen;
+    renderLayers();
+});
+
+function place(b) {
+    const d = elOf.get(b);
+    if (!d) return false;
+    d.style.left = ((b.parent ? b.parent.x : 0) + b.x) + 'px';
+    d.style.top = ((b.parent ? b.parent.y : 0) + b.y) + 'px';
+    d.style.width = b.w + 'px';
+    d.style.height = b.h + 'px';
+    d.querySelector('.tag').textContent = tagText(b);
+    return true;
+}
+
+function paint(b) {
+    if (!place(b)) { render(); return; }
+    b.children.forEach(paint);
+}
+
+function syncForm() {
+    const b = S.sel;
+    if (!b) return;
+    $('fName').value = b.name;
+    $('fT').value = b.type;
+    $('fX').value = b.x;
+    $('fY').value = b.y;
+    $('fW').value = b.w;
+    $('fH').value = b.h;
+    const f = b.fill;
+    $('fUp').checked = f.up;
+    $('fDown').checked = f.down;
+    $('fLeft').checked = f.left;
+    $('fRight').checked = f.right;
+    $('fFillMode').value = f.mode;
+    $('fP').value = b.pos;
+    $('posTip').textContent = posInfo(b.pos)[3];
+    const auto = f.mode === 'auto';
+    ['fUp', 'fDown', 'fLeft', 'fRight'].forEach(id => { $(id).disabled = auto; });
+    $('fW').disabled = auto || f.left || f.right;
+    $('fH').disabled = auto || f.up || f.down;
+    $('fillTip').textContent = FILL_MODES.filter(m => m[0] === f.mode)[0][2];
+}
+
+function select(b) {
+    S.sel = b;
+    S.picks = b ? [b] : [];
+    if (b && b.parent) b.parent.fold = false;
+    render();
+    syncForm();
+}
+
+function togglePick(b) {
+    const i = S.picks.indexOf(b);
+    if (i >= 0) {
+        S.picks.splice(i, 1);
+        if (S.sel === b) S.sel = S.picks.length ? S.picks[S.picks.length - 1] : null;
+    } else {
+        S.picks.push(b);
+        S.sel = b;
+        if (b.parent) b.parent.fold = false;
+    }
+    msg('已选 ' + S.picks.length + ' 个');
+    render();
+    syncForm();
+}
+
+function syncArr() {
+    $('arr').hidden = S.picks.length < 2;
+    $('arrN').textContent = S.picks.length;
+}
+
+function syncAi() {
+    const b = S.sel;
+    if (aiPending && aiPending.box !== b) aiPending = null;
+    $('ai').hidden = !b;
+    if (!b) return;
+    const ok = AI_TYPES.indexOf(b.type) >= 0;
+    $('aiReq').disabled = !ok || aiBusy;
+    $('btnAi').disabled = !ok || aiBusy;
+    $('btnAiUse').disabled = !aiPending;
+    $('btnAiDrop').disabled = !aiPending;
+    $('aiOut').hidden = !aiPending;
+    $('aiOut').textContent = aiPending ? aiShow(aiPending.ai) : '';
+    $('aiTip').textContent = ok
+        ? 'AI 只写这个盒模型的内容（' + AI_KEY[b.type] + '），骨架和样式不动'
+          + (b.ai ? '；它已有 AI 内容，采用新结果会覆盖' : '')
+        : '「' + b.type + '」不用 AI 生成内容（只有文字/列表/导航/滚动文字）';
+}
+
+async function aiGenerate() {
+    const b = S.sel;
+    if (!b) return msg('先选中一个盒模型', true);
+    if (AI_TYPES.indexOf(b.type) < 0) return msg('「' + b.type + '」不用 AI 生成内容', true);
+    const instruction = $('aiReq').value.trim();
+    if (!instruction) {
+        $('aiReq').focus();
+        return msg('先写一句指令', true);
+    }
+    aiBusy = true;
+    aiPending = null;
+    syncAi();
+    msg('AI 生成中…（小模型，通常几秒到十几秒）');
+    try {
+        const r = await fetch('/api/box_ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                box: { name: b.name, type: b.type, x: b.x, y: b.y, w: b.w, h: b.h },
+                instruction: instruction
+            })
+        });
+        const j = await r.json();
+        const got = j.ok ? normAi(j.ai) : null;
+        if (!got) {
+            msg('AI 生成失败：' + (j.reason || '没拿到内容'), true);
+            return;
+        }
+        aiPending = { box: b, ai: got };
+        msg('出好了，看看下面这段行不行，行就点「采用」');
+    } catch (e) {
+        msg('AI 生成失败：' + e + '（这个后端没有 /api/box_ai，AI 要用 9431 那个后端）', true);
+    } finally {
+        aiBusy = false;
+        syncAi();
+    }
+}
+
+function aiUse() {
+    const b = S.sel;
+    if (!aiPending || aiPending.box !== b) {
+        aiPending = null;
+        syncAi();
+        return msg('选中的盒模型变了，这次结果已作废', true);
+    }
+    b.ai = aiPending.ai;
+    aiPending = null;
+    render();
+    syncForm();
+    msg('已写进「' + b.name + '」，记得点保存');
+}
+
+function aiDrop() {
+    aiPending = null;
+    syncAi();
+    msg('已放弃这次结果');
+}
+
+function startDrag(e, b, kind) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropFocus();
+    if (e.ctrlKey || e.metaKey) {
+        togglePick(b);
+        return;
+    }
+    if ($('msg').className === 'err') msg('');
+    const group = kind === 'move' && S.picks.length > 1 && S.picks.indexOf(b) >= 0
+        ? S.picks.filter(g => !(g.parent && S.picks.indexOf(g.parent) >= 0))
+        : null;
+    if (group) {
+        S.sel = b;
+        render();
+        syncForm();
+    } else {
+        select(b);
+    }
+    drag = {
+        b: b, kind: kind, sx: e.clientX, sy: e.clientY, x0: b.x, y0: b.y, w0: b.w, h0: b.h,
+        group: group, starts: group ? group.map(g => ({ b: g, x: g.x, y: g.y })) : null,
+        moved: false
+    };
+}
+
+function resized(d, dx, dy) {
+    const k = d.kind;
+    let x = d.x0, y = d.y0, w = d.w0, h = d.h0;
+    if (k.indexOf('e') >= 0) w = d.w0 + dx;
+    if (k.indexOf('w') >= 0) { w = d.w0 - dx; x = d.x0 + dx; }
+    if (k.indexOf('s') >= 0) h = d.h0 + dy;
+    if (k.indexOf('n') >= 0) { h = d.h0 - dy; y = d.y0 + dy; }
+    if (k.length === 2) {
+        const s = Math.abs(dx) >= Math.abs(dy) ? w / d.w0 : h / d.h0;
+        w = d.w0 * s;
+        h = d.h0 * s;
+        if (k.indexOf('w') >= 0) x = d.x0 + d.w0 - w;
+        if (k.indexOf('n') >= 0) y = d.y0 + d.h0 - h;
+    }
+    if (w < MIN) { w = MIN; if (k.indexOf('w') >= 0) x = d.x0 + d.w0 - MIN; }
+    if (h < MIN) { h = MIN; if (k.indexOf('n') >= 0) y = d.y0 + d.h0 - MIN; }
+    return { x: x, y: y, w: w, h: h };
+}
+
+let marquee = null;
+
+window.addEventListener('mousemove', e => {
+    if (marquee) {
+        const r = canvas.getBoundingClientRect();
+        const x1 = e.clientX - r.left, y1 = e.clientY - r.top;
+        const x = Math.min(marquee.x0, x1), y = Math.min(marquee.y0, y1);
+        const w = Math.abs(x1 - marquee.x0), h = Math.abs(y1 - marquee.y0);
+        if (!marquee.el) {
+            if (w < 3 && h < 3) return;
+            marquee.el = document.createElement('div');
+            marquee.el.id = 'marquee';
+            canvas.appendChild(marquee.el);
+        }
+        marquee.el.style.left = x + 'px';
+        marquee.el.style.top = y + 'px';
+        marquee.el.style.width = w + 'px';
+        marquee.el.style.height = h + 'px';
+        marquee.rect = { x: x, y: y, w: w, h: h };
+        return;
+    }
+    if (!drag) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (dx || dy) drag.moved = true;
+    const b = drag.b;
+    if (drag.group) {
+        const stuck = [];
+        drag.starts.forEach(st => {
+            if (slideMove(st.b, st.x + dx, st.y + dy)) stuck.push(st.b.name);
+        });
+        if (stuck.length) {
+            msg('有 ' + stuck.length + ' 个被挡住，只能滑到这里：' + stuck.join('、') + '；' + FREE_TIP, true);
+        }
+        drag.group.forEach(paint);
+        syncForm();
+        return;
+    }
+    const bx = b.x, by = b.y;
+    if (drag.kind === 'move') {
+        const o = slideMove(b, drag.x0 + dx, drag.y0 + dy);
+        if (o) {
+            msg((b.x === bx && b.y === by ? '被「' + o.name + '」挡住，位置没动；'
+                : '被「' + o.name + '」挡住，只能滑到这里；') + FREE_TIP, true);
+        }
+    } else {
+        const c = resized(drag, dx, dy);
+        const o = slideResize(b, drag, c);
+        if (o) msg('被「' + o.name + '」挡住，尺寸只能改到这里；' + FREE_TIP, true);
+    }
+    paint(b);
+    syncForm();
+});
+
+window.addEventListener('mouseup', () => {
+    if (marquee) {
+        const m = marquee;
+        marquee = null;
+        if (m.el) m.el.remove();
+        if (!m.rect) {
+            if (!m.add) select(null);
+            return;
+        }
+        const hits = [];
+        const scan = (list, ox, oy) => list.forEach(b => {
+            const abs = { x: ox + b.x, y: oy + b.y, w: b.w, h: b.h };
+            if (hit(m.rect, abs)) hits.push(b);
+            if (b.children.length) scan(b.children, abs.x, abs.y);
+        });
+        scan(S.boxes, 0, 0);
+        if (m.add) {
+            hits.forEach(b => { if (S.picks.indexOf(b) < 0) S.picks.push(b); });
+        } else {
+            S.picks = hits.slice();
+        }
+        S.sel = S.picks.length ? S.picks[S.picks.length - 1] : null;
+        if (S.sel && S.sel.parent) S.sel.parent.fold = false;
+        render();
+        syncForm();
+        msg(S.picks.length ? '已框选 ' + S.picks.length + ' 个' : '框里没有盒模型');
+        return;
+    }
+    const d = drag;
+    drag = null;
+    if (d && d.group && !d.moved) select(d.b);
+    if (overlapPairs().length) warnOverlap();
+});
+
+canvas.addEventListener('mousedown', e => {
+    if (e.target !== canvas || e.button !== 0) return;
+    e.preventDefault();
+    dropFocus();
+    const r = canvas.getBoundingClientRect();
+    marquee = { x0: e.clientX - r.left, y0: e.clientY - r.top, add: e.ctrlKey || e.metaKey, el: null, rect: null };
+});
+
+function addInto(list, parent, name, w, h, step) {
+    if (totalCount() >= MAX_BOXES) {
+        msg('已达到上限 ' + MAX_BOXES + ' 个（含子级），不能再添加', true);
+        return null;
+    }
+    const c = parent ? { w: parent.w, h: parent.h } : { w: S.page.w, h: S.page.h };
+    w = clamp(w, MIN, Math.max(MIN, c.w));
+    h = clamp(h, MIN, Math.max(MIN, c.h));
+    const probe = { parent: parent, pos: 'static', children: [] };
+    const x0 = Math.min(step, Math.max(0, c.w - w));
+    const y0 = Math.min(step, Math.max(0, c.h - h));
+    for (let y = y0; y + h <= c.h; y += step) {
+        for (let x = x0; x + w <= c.w; x += step) {
+            if (blocker(probe, { x: x, y: y, w: w, h: h })) continue;
+            const b = {
+                name: name, type: '文字', x: x, y: y, w: w, h: h,
+                fill: normFill(null), pos: 'static', parent: parent, children: [], ai: null
+            };
+            list.push(b);
+            select(b);
+            msg('已添加 ' + b.name + '（还能加 ' + (MAX_BOXES - totalCount()) + ' 个）');
+            return b;
+        }
+    }
+    msg(parent ? '「' + parent.name + '」里没有空位放子级了' : '页面里没有空位放新盒模型了，先挪开或缩小已有的', true);
+    return null;
+}
+
+function addBox() {
+    addInto(S.boxes, null, '盒模型' + (S.boxes.length + 1), 200, 80, 20);
+}
+
+function addChild() {
+    const p = S.sel;
+    if (!p) return msg('先选中一个盒模型', true);
+    if (p.parent) return msg('只做一层：子级里不能再放子级', true);
+    addInto(p.children, p, p.name + '-子' + (p.children.length + 1), Math.round(p.w * 0.4), Math.round(p.h * 0.4), 10);
+}
+
+function delSel() {
+    const b = S.sel;
+    if (!b) return;
+    const list = siblings(b);
+    list.splice(list.indexOf(b), 1);
+    S.sel = null;
+    S.picks = [];
+    render();
+    syncForm();
+    msg('已删除 ' + b.name + (b.children.length ? '（连同 ' + b.children.length + ' 个子级）' : ''));
+}
+
+function layer(step) {
+    const b = S.sel;
+    if (!b) return;
+    const list = siblings(b);
+    const i = list.indexOf(b), j = i + step;
+    if (j < 0 || j >= list.length) return;
+    list[i] = list[j];
+    list[j] = b;
+    render();
+    syncForm();
+}
+
+const GAP = 10;
+
+function groupBox(list) {
+    return {
+        order: list.slice(),
+        minX: Math.min.apply(null, list.map(b => b.x)),
+        minY: Math.min.apply(null, list.map(b => b.y)),
+        maxR: Math.max.apply(null, list.map(b => b.x + b.w)),
+        maxB: Math.max.apply(null, list.map(b => b.y + b.h))
+    };
+}
+
+function arrangeRow(list) {
+    const g = groupBox(list);
+    let x = g.minX;
+    return g.order.sort((a, b) => a.x - b.x || a.y - b.y).map(b => {
+        const t = { b: b, x: x, y: g.minY };
+        x += b.w + GAP;
+        return t;
+    });
+}
+
+function arrangeCol(list) {
+    const g = groupBox(list);
+    let y = g.minY;
+    return g.order.sort((a, b) => a.y - b.y || a.x - b.x).map(b => {
+        const t = { b: b, x: g.minX, y: y };
+        y += b.h + GAP;
+        return t;
+    });
+}
+
+function arrangeGrid(list) {
+    const g = groupBox(list);
+    const order = g.order.sort((a, b) => a.y - b.y || a.x - b.x);
+    const cols = clamp(Math.round(num($('arrCols').value, 2)), 1, Math.max(1, order.length));
+    const colW = [], rowH = [];
+    order.forEach((b, i) => {
+        const c = i % cols, r = Math.floor(i / cols);
+        colW[c] = Math.max(colW[c] || 0, b.w);
+        rowH[r] = Math.max(rowH[r] || 0, b.h);
+    });
+    return order.map((b, i) => {
+        const c = i % cols, r = Math.floor(i / cols);
+        let x = g.minX, y = g.minY;
+        for (let k = 0; k < c; k++) x += colW[k] + GAP;
+        for (let k = 0; k < r; k++) y += rowH[k] + GAP;
+        return { b: b, x: x, y: y };
+    });
+}
+
+function arrangeAlign(list, mode) {
+    const g = groupBox(list);
+    const cx = (g.minX + g.maxR) / 2, cy = (g.minY + g.maxB) / 2;
+    return list.map(b => {
+        let x = b.x, y = b.y;
+        if (mode === 'hl') x = g.minX;
+        if (mode === 'hr') x = g.maxR - b.w;
+        if (mode === 'hc') x = Math.round(cx - b.w / 2);
+        if (mode === 'vt') y = g.minY;
+        if (mode === 'vb') y = g.maxB - b.h;
+        if (mode === 'vc') y = Math.round(cy - b.h / 2);
+        return { b: b, x: x, y: y };
+    });
+}
+
+function arrangeDist(list, axis) {
+    const g = groupBox(list);
+    const horiz = axis === 'h';
+    const order = g.order.sort((a, b) => horiz ? (a.x - b.x || a.y - b.y) : (a.y - b.y || a.x - b.x));
+    const total = order.reduce((s, b) => s + (horiz ? b.w : b.h), 0);
+    const span = horiz ? g.maxR - g.minX : g.maxB - g.minY;
+    let gap = order.length > 1 ? (span - total) / (order.length - 1) : 0;
+    if (gap < GAP) gap = GAP;
+    let cur = horiz ? g.minX : g.minY;
+    return order.map(b => {
+        const t = horiz ? { b: b, x: cur, y: b.y } : { b: b, x: b.x, y: cur };
+        cur += (horiz ? b.w : b.h) + gap;
+        return t;
+    });
+}
+
+function arrange(mode) {
+    const list = S.picks.slice();
+    if (list.length < 2) return msg('先按住 Ctrl 点选两个以上的盒模型', true);
+    if (list.some(b => b.parent !== list[0].parent)) {
+        return msg('排列只能在同一父盒模型下进行：现在选中的盒模型不在同一层', true);
+    }
+    let targets;
+    if (mode === 'row') targets = arrangeRow(list);
+    else if (mode === 'col') targets = arrangeCol(list);
+    else if (mode === 'grid') targets = arrangeGrid(list);
+    else if (mode === 'dh') targets = arrangeDist(list, 'h');
+    else if (mode === 'dv') targets = arrangeDist(list, 'v');
+    else targets = arrangeAlign(list, mode);
+    const stuck = [];
+    targets.forEach(t => {
+        if (tryApply(t.b, t.x, t.y, t.b.w, t.b.h)) stuck.push(t.b.name);
+    });
+    render();
+    syncForm();
+    msg(stuck.length
+        ? '有 ' + stuck.length + ' 个没排到位：' + stuck.join('、') + '（会重叠或超出范围）'
+        : '已排列 ' + targets.length + ' 个', !!stuck.length);
+}
+
+function setField(key, value) {
+    const b = S.sel;
+    if (!b) return false;
+    if (key === 'name') {
+        b.name = value;
+        render();
+        syncForm();
+        return true;
+    }
+    if (key === 'type') {
+        b.type = TYPES.indexOf(value) >= 0 ? value : '文字';
+        render();
+        syncForm();
+        return true;
+    }
+    if (key === 'pos') {
+        const old = b.pos;
+        b.pos = POS.some(p => p[0] === value) ? value : 'static';
+        if (b.pos === 'static') {
+            const o = siblings(b).find(x => x !== b && !free(x) && hit(b, x));
+            if (o) {
+                b.pos = old;
+                msg('先挪开再改回静态：现在和「' + o.name + '」叠在一起', true);
+                syncForm();
+                return false;
+            }
+        }
+        render();
+        syncForm();
+        return true;
+    }
+    if (key === 'fillmode' || key === 'fillup' || key === 'filldown' || key === 'fillleft' || key === 'fillright') {
+        if (key === 'fillmode') {
+            b.fill.mode = FILL_MODES.some(m => m[0] === value) ? value : 'free';
+        } else {
+            b.fill[key.slice(4)] = !!value;
+        }
+        applyFill(b);
+        clampBox(b);
+        settle(b);
+        render();
+        syncForm();
+        return true;
+    }
+    let x = b.x, y = b.y, w = b.w, h = b.h;
+    if (key === 'x') x = Math.round(value);
+    if (key === 'y') y = Math.round(value);
+    if (key === 'w') w = Math.round(value);
+    if (key === 'h') h = Math.round(value);
+    const o = tryApply(b, x, y, w, h);
+    if (o) {
+        msg('被「' + o.name + '」挡住，没改；' + FREE_TIP, true);
+        render();
+        syncForm();
+        return false;
+    }
+    render();
+    syncForm();
+    return true;
+}
+
+function setPage(key, value) {
+    S.page[key] = clamp(Math.round(value), 100, key === 'w' ? 6000 : 12000);
+    S.boxes.forEach(b => {
+        applyFill(b);
+        clampBox(b);
+        settle(b);
+    });
+    render();
+    syncForm();
+    warnOverlap();
+    return true;
+}
+
+function parseSpec(sp) {
+    const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(sp)) return { err: '内容不是盒模型对象' };
+    if (!Array.isArray(sp.boxes)) {
+        return { err: '缺少 boxes 数组（空布局也要写 "boxes": []）' };
+    }
+    const pg = isObj(sp.page) ? sp.page : {};
+    const page = {
+        w: clamp(Math.round(num(pg.w, 1024)), 100, 6000),
+        h: clamp(Math.round(num(pg.h, 1000)), 100, 12000)
+    };
+    const mk = (b, i, parent) => ({
+        name: String(b.name == null ? (parent ? parent.name + '-子' + (i + 1) : '盒模型' + (i + 1)) : b.name),
+        type: TYPES.indexOf(b.type) >= 0 ? b.type : '文字',
+        x: Math.round(num(b.x, 0)),
+        y: Math.round(num(b.y, 0)),
+        w: Math.max(MIN, Math.round(num(b.w, 100))),
+        h: Math.max(MIN, Math.round(num(b.h, 60))),
+        fill: b.fill ? normFill(b.fill) : normFill({ down: !!b.vfill, right: !!b.hfill }),
+        pos: POS.some(p => p[0] === b.pos) ? b.pos : (b.relative ? 'relative' : 'static'),
+        bg: typeof b.bg === 'string' ? b.bg : '',
+        ai: normAi(b.ai),
+        parent: parent,
+        children: []
+    });
+    const boxes = [];
+    let total = 0;
+    for (let i = 0; i < sp.boxes.length; i++) {
+        const b = sp.boxes[i];
+        const where = '第 ' + (i + 1) + ' 个';
+        if (!isObj(b)) return { err: where + '不是盒模型对象' };
+        const o = mk(b, i, null);
+        const kids = b.children;
+        if (kids != null && !Array.isArray(kids)) {
+            return { err: where + '「' + o.name + '」的 children 不是数组' };
+        }
+        const list = kids || [];
+        for (let k = 0; k < list.length; k++) {
+            const c = list[k];
+            const cname = isObj(c) && c.name != null ? String(c.name) : '子' + (k + 1);
+            if (!isObj(c)) {
+                return { err: where + '「' + o.name + '」的第 ' + (k + 1) + ' 个子级不是盒模型对象' };
+            }
+            if (c.children != null && !Array.isArray(c.children)) {
+                return { err: where + '「' + o.name + '」的子级「' + cname + '」的 children 不是数组' };
+            }
+            if (Array.isArray(c.children) && c.children.length) {
+                return { err: where + '「' + o.name + '」的子级「' + cname + '」还有子级：目前只支持两层' };
+            }
+            o.children.push(mk(c, k, o));
+        }
+        total += 1 + o.children.length;
+        if (total > MAX_BOXES) {
+            return { err: '盒模型超过上限 ' + MAX_BOXES + ' 个（含子级），到' + where + '「' + o.name + '」已经超出' };
+        }
+        boxes.push(o);
+    }
+    return { page: page, boxes: boxes };
+}
+
+function applySpec(sp) {
+    const p = parseSpec(sp);
+    if (p.err) return p.err;
+    S.page.w = p.page.w;
+    S.page.h = p.page.h;
+    S.boxes = p.boxes;
+    S.boxes.forEach(b => {
+        applyFill(b);
+        clampBox(b);
+        settle(b);
+    });
+    S.sel = null;
+    S.picks = [];
+    $('pgW').value = S.page.w;
+    $('pgH').value = S.page.h;
+    render();
+    syncForm();
+    return '';
+}
+
+const NUM_FIELDS = [['fX', 'x', '左'], ['fY', 'y', '上'], ['fW', 'w', '宽'], ['fH', 'h', '高']];
+const PAGE_FIELDS = [['pgW', 'w', '页面宽'], ['pgH', 'h', '页面高']];
+
+function readField(id, label) {
+    const el = $(id);
+    if (el.validity && el.validity.badInput) return { err: label + '不是数字' };
+    const raw = String(el.value).trim();
+    if (raw === '') return { err: label + '不能为空' };
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return { err: label + '不是数字：' + raw };
+    return { value: n };
+}
+
+function commitInputs() {
+    const boxPending = [];
+    if (S.sel) {
+        for (const [id, key, label] of NUM_FIELDS) {
+            if ($(id).disabled) continue;
+            const r = readField(id, label);
+            if (r.err) return r.err;
+            if (r.value !== S.sel[key]) boxPending.push([key, r.value, label]);
+        }
+        const name = $('fName').value;
+        if (name !== S.sel.name) boxPending.push(['name', name, '名称']);
+    }
+    const pagePending = [];
+    for (const [id, key, label] of PAGE_FIELDS) {
+        const r = readField(id, label);
+        if (r.err) return r.err;
+        if (r.value !== S.page[key]) pagePending.push([key, r.value]);
+    }
+    const b = S.sel;
+    const old = b ? { x: b.x, y: b.y, w: b.w, h: b.h, name: b.name } : null;
+    for (const [key, value, label] of boxPending) {
+        if (!setField(key, value)) {
+            if (old) {
+                b.x = old.x; b.y = old.y; b.w = old.w; b.h = old.h; b.name = old.name;
+                settle(b);
+                render();
+                syncForm();
+            }
+            return '「' + old.name + '」的' + label + '改不了（被别的盒模型挡住），先挪开再保存';
+        }
+    }
+    for (const [key, value] of pagePending) setPage(key, value);
+    return '';
+}
+
+async function save() {
+    const bad = commitInputs();
+    if (bad) return msg('保存已取消：' + bad, true);
+    const dir = $('dir').value.trim();
+    if (!dir) return msg('先填目录', true);
+    try {
+        const r = await fetch('/api/boxspec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir: dir, spec: spec() })
+        });
+        const j = await r.json();
+        msg(j.ok ? '已保存 ' + j.count + ' 个盒模型 → ' + j.path : '保存失败：' + j.reason, !j.ok);
+    } catch (e) {
+        msg('保存失败：' + e, true);
+    }
+}
+
+async function load() {
+    const dir = $('dir').value.trim();
+    if (!dir) return msg('先填目录', true);
+    try {
+        const r = await fetch('/api/boxspec?dir=' + encodeURIComponent(dir));
+        const j = await r.json();
+        if (!j.ok) return msg('读取失败：' + j.reason, true);
+        if (j.empty) return msg('这个目录里还没有 boxes.json');
+        const bad = applySpec(j.spec);
+        if (bad) return msg('读取失败：' + bad, true);
+        if (!warnOverlap()) msg('已读取 ' + S.boxes.length + ' 个盒模型');
+    } catch (e) {
+        msg('读取失败：' + e, true);
+    }
+}
+
+function exportJson() {
+    const bad = commitInputs();
+    if (bad) return msg('导出已取消：' + bad, true);
+    const blob = new Blob([JSON.stringify(spec(), null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'boxes.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    msg('已导出 boxes.json');
+}
+
+$('btnAdd').addEventListener('click', () => { addBox(); dropFocus(); });
+document.querySelectorAll('#arr button').forEach(btn => {
+    btn.addEventListener('click', () => arrange(btn.dataset.arr));
+});
+$('btnChild').addEventListener('click', () => { addChild(); dropFocus(); });
+$('btnDel').addEventListener('click', delSel);
+$('btnUp').addEventListener('click', () => layer(1));
+$('btnDown').addEventListener('click', () => layer(-1));
+$('btnSave').addEventListener('click', save);
+$('btnLoad').addEventListener('click', load);
+$('btnAi').addEventListener('click', aiGenerate);
+$('btnAiUse').addEventListener('click', aiUse);
+$('btnAiDrop').addEventListener('click', aiDrop);
+$('btnExport').addEventListener('click', exportJson);
+$('btnClear').addEventListener('click', () => {
+    S.boxes = [];
+    S.sel = null;
+    S.picks = [];
+    render();
+    syncForm();
+    msg('已清空');
+});
+$('fName').addEventListener('input', e => {
+    if (!S.sel) return;
+    S.sel.name = e.target.value;
+    paint(S.sel);
+    renderLayers();
+});
+['fX', 'fY', 'fW', 'fH'].forEach(id => {
+    $(id).addEventListener('change', e => setField(id.slice(1).toLowerCase(), num(e.target.value, 0)));
+});
+['fUp', 'fDown', 'fLeft', 'fRight'].forEach(id => {
+    $(id).addEventListener('change', e => setField('fill' + id.slice(1).toLowerCase(), e.target.checked));
+});
+$('fFillMode').addEventListener('change', e => setField('fillmode', e.target.value));
+$('fP').addEventListener('change', e => setField('pos', e.target.value));
+$('fT').addEventListener('change', e => setField('type', e.target.value));
+$('pgW').addEventListener('change', e => setPage('w', num(e.target.value, 1024)));
+$('pgH').addEventListener('change', e => setPage('h', num(e.target.value, 1000)));
+
+document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save();
+        return;
+    }
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        if (e.key === 'Escape' || e.key === 'Enter') e.target.blur();
+        return;
+    }
+    if (!S.sel) return;
+    const step = e.shiftKey ? 10 : 1;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (move) {
+        e.preventDefault();
+        const b = S.sel;
+        const bx = b.x, by = b.y;
+        const o = slideMove(b, b.x + move[0], b.y + move[1]);
+        if (o) {
+            msg((b.x === bx && b.y === by ? '被「' + o.name + '」挡住，位置没动；'
+                : '被「' + o.name + '」挡住，只能滑到这里；') + FREE_TIP, true);
+        }
+        paint(b);
+        syncForm();
+    } else if (e.key === 'Delete') {
+        e.preventDefault();
+        delSel();
+    }
+});
+
+const q = new URLSearchParams(location.search);
+if (q.get('dir')) $('dir').value = q.get('dir');
+render();
+</script>
+</body>
+</html>

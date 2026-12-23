@@ -1,0 +1,19 @@
+# 运行产物与缓存
+__pycache__/
+*.pyc
+*.log
+ai/tmp/
+ai浮窗_log.txt
+ai浮窗_shot.png
+ai浮窗_ocr.json
+ai浮窗_config.json
+ai浮窗_backup/
+一键删除.zip
+
+# 模型权重：目录保留（占位 README），权重文件一律不入库
+ai/model/*
+!ai/model/README.md
+
+# Python 运行环境（本机自建，不入库）
+ai/py312/
+ai/py312-cuda/

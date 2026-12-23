@@ -1,0 +1,92 @@
+{
+  "name": "box-editor",
+  "displayName": "盒模型编辑器",
+  "description": "在 VS Code 面板里摆盒模型并存成 boxes.json，逐个盒模型下 AI 指令生成内容，一键把盒模型导出成 HTML / Vue 网页文件。",
+  "version": "0.1.0",
+  "publisher": "co-yok",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:boxEditor.open"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "boxEditor.open",
+        "title": "打开盒模型编辑器",
+        "category": "盒模型编辑器"
+      },
+      {
+        "command": "boxEditor.pickDir",
+        "title": "选择盒模型目录",
+        "category": "盒模型编辑器"
+      },
+      {
+        "command": "boxEditor.exportHtml",
+        "title": "导出网页（HTML / Vue）",
+        "category": "盒模型编辑器"
+      },
+      {
+        "command": "boxEditor.startBackend",
+        "title": "启动 AI 后端",
+        "category": "盒模型编辑器"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "boxEditor.open",
+        "key": "ctrl+alt+b"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "boxEditor.open",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@90"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "boxEditor.exportHtml",
+          "when": "activeWebviewPanelId == 'boxEditor.panel'",
+          "group": "navigation@90"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "盒模型编辑器",
+      "properties": {
+        "boxEditor.toolDir": {
+          "type": "string",
+          "default": "G:\\Tools\\pattern-codegen",
+          "scope": "machine",
+          "markdownDescription": "AI 后端与渲染器所在目录（须含 `server.py`、`box_render.py`、`ai\\py312\\python.exe`）。"
+        },
+        "boxEditor.dir": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "盒模型目录（`boxes.json` 所在文件夹），留空则打开编辑器时让你选。"
+        },
+        "boxEditor.aiServer": {
+          "type": "string",
+          "default": "http://127.0.0.1:9431",
+          "scope": "machine",
+          "description": "AI 后端地址。"
+        },
+        "boxEditor.autoStartBackend": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "AI 后端没开时，由扩展自动拉起 pattern-codegen 的后端。"
+        }
+      }
+    }
+  }
+}

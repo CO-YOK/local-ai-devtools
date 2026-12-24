@@ -1,0 +1,4956 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Logo 工作台 — @lacspace/logo 离线版</title>
+<style>
+  :root { --bg:rgba(15,17,21,0.86); --panel:#171a21; --line:#262b36; --txt:#e7eaf0; --dim:#8b93a3; --acc:#5b8cff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.6 "Segoe UI",system-ui,sans-serif; }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:baseline; }
+  header h1 { font-size:17px; margin:0; }
+  header span { color:var(--dim); font-size:12px; }
+  .wrap { display:flex; min-height:calc(100vh - 53px); }
+  aside { width:264px; padding:12px 14px; flex:none; border-right:1px solid var(--line); padding:18px; background:var(--panel); }
+  aside label { display:block; margin:12px 0 4px; color:var(--dim); font-size:12px; }
+  aside input, aside select, aside textarea { width:100%; background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
+  aside textarea { resize:vertical; min-height:56px; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { background:var(--acc); border:0; color:#fff; border-radius:6px; padding:9px 14px; font:inherit; cursor:pointer; }
+  button.ghost { background:#222835; }
+  button:hover { filter:brightness(1.1); }
+  .gen { width:100%; margin-top:16px; font-weight:600; }
+  main { flex:1; padding:20px 26px; overflow:auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+  .card { background:rgba(23,26,33,0.92); border:1px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; transition:border-color .15s; }
+  .card:hover, .card.sel { border-color:var(--acc); }
+  .card svg { width:100%; height:auto; display:block; border-radius:6px; }
+  .card .m { margin-top:8px; font-size:11.5px; color:var(--dim); line-height:1.5; }
+  .card .m b { color:var(--txt); font-size:12.5px; }
+  .hint { color:var(--dim); font-size:12.5px; margin:6px 0 14px; }
+  /* 详情弹层 */
+  #detail { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:9; align-items:center; justify-content:center; }
+  #detail .box { background:rgba(23,26,33,0.97); border:1px solid var(--line); border-radius:12px; width:720px; max-height:92vh; overflow:auto; padding:22px; }
+  #detail .prev { background:repeating-conic-gradient(#2a2f3a 0 25%, #22262f 0 50%) 0 0/18px 18px; border-radius:8px; padding:10px; text-align:center; }
+  #detail .prev svg { width:min(420px,100%); height:auto; }
+  #detail .props { font-size:12.5px; color:var(--dim); margin:12px 0; line-height:1.8; }
+  #detail .props code { color:var(--txt); background:#0d0f13; padding:1px 6px; border-radius:4px; }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; }
+  .swatches { display:flex; gap:6px; margin:10px 0; }
+  .swatches i { width:26px; height:26px; border-radius:5px; border:1px solid var(--line); }
+  .close { float:right; background:none; color:var(--dim); font-size:20px; padding:0 4px; }
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#1d2733; color:#fff; padding:8px 18px; border-radius:8px; opacity:0; transition:.25s; pointer-events:none; }
+  .toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<header class="pywebview-drag-region" style="cursor:move;user-select:none">
+<h1>Logo 浮窗</h1><span>@lacspace/logo · Alt+L 显隐 · 拖动标题栏移动</span>
+<span style="margin-left:auto;display:flex;gap:6px">
+<button class="ghost" id="fmin" style="padding:2px 10px">—</button>
+<button class="ghost" id="fclose" style="padding:2px 10px">✕</button>
+</span></header>
+<div class="wrap">
+<aside>
+  <label>品牌名 *</label>
+  <input id="name" value="Orbit Labs" placeholder="如：星野咖啡">
+  <label>关键词（逗号分隔）</label>
+  <input id="kw" value="ai, network, fast, future" placeholder="如：咖啡, 温暖, 手作">
+  <label>风格预设</label>
+  <select id="style"><option value="">自动</option></select>
+  <div class="row2">
+    <div><label>引擎</label><select id="engine"><option value="">自动</option></select></div>
+    <div><label>形状</label><select id="shape"><option value="">自动</option></select></div>
+  </div>
+  <div class="row2">
+    <div><label>图标</label><select id="icon"><option value="">自动</option></select></div>
+    <div><label>配色</label><select id="palette"><option value="">自动</option></select></div>
+  </div>
+  <div class="row2">
+    <div><label>背景</label><select id="bg">
+      <option value="transparent">透明</option><option value="solid">纯色</option>
+      <option value="gradient">渐变</option><option value="surface">面板色</option>
+    </select></div>
+    <div><label>尺寸 px</label><input id="size" type="number" value="480" min="120" max="960" step="40"></div>
+  </div>
+  <label>Seed（留空 = 随机）</label>
+  <input id="seed" placeholder="同一 seed 复现同一结果">
+  <button class="gen" id="go">生成 12 个方案</button>
+  <button class="ghost" id="rand" style="width:100%;margin-top:8px">换一批（新 seed）</button>
+</aside>
+<main>
+  <div class="hint" id="hint">填写品牌名和关键词，点「生成」。点任意卡片查看大图、配色和导出。</div>
+  <div class="grid" id="grid"></div>
+</main>
+</div>
+
+<div id="detail"><div class="box">
+  <button class="close" id="close">✕</button>
+  <div class="prev" id="dprev"></div>
+  <div class="props" id="dprops"></div>
+  <div class="swatches" id="dsw"></div>
+  <div class="acts">
+    <button id="dlsvg">下载 SVG</button>
+    <button class="ghost" id="cpsvg">复制 SVG 代码</button>
+    <button class="ghost" id="cpjs">复制 JS 调用代码</button>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// src/data/palettes.json
+var palettes_default = [
+  {
+    id: "midnight-azure",
+    name: "Midnight Azure",
+    mood: [
+      "tech",
+      "trust",
+      "bold",
+      "corporate"
+    ],
+    bg: "#0b1020",
+    surface: "#141a2e",
+    primary: "#3b82f6",
+    accent: "#22d3ee",
+    on: "#eef4ff",
+    from: "#0BB9D9",
+    to: "#3B82F6"
+  },
+  {
+    id: "electric-violet",
+    name: "Electric Violet",
+    mood: [
+      "tech",
+      "creative",
+      "bold",
+      "future"
+    ],
+    bg: "#0c0a1a",
+    surface: "#171235",
+    primary: "#7c3aed",
+    accent: "#3b82f6",
+    on: "#f3efff",
+    from: "#3B82F6",
+    to: "#7C3AED"
+  },
+  {
+    id: "sunset-flame",
+    name: "Sunset Flame",
+    mood: [
+      "warm",
+      "bold",
+      "food",
+      "energy"
+    ],
+    bg: "#1a0d08",
+    surface: "#2a140b",
+    primary: "#f97316",
+    accent: "#ef4444",
+    on: "#fff4ec",
+    from: "#F97316",
+    to: "#EF4444"
+  },
+  {
+    id: "forest-verdant",
+    name: "Forest Verdant",
+    mood: [
+      "eco",
+      "calm",
+      "organic",
+      "health"
+    ],
+    bg: "#08140f",
+    surface: "#0f2119",
+    primary: "#22c55e",
+    accent: "#84cc16",
+    on: "#eefef4",
+    from: "#22C55E",
+    to: "#84CC16"
+  },
+  {
+    id: "royal-gold",
+    name: "Royal Gold",
+    mood: [
+      "luxe",
+      "heritage",
+      "premium",
+      "elegant"
+    ],
+    bg: "#12100a",
+    surface: "#1e1a10",
+    primary: "#d4af37",
+    accent: "#b08d2b",
+    on: "#fbf6e6",
+    from: "#E7C767",
+    to: "#B08D2B"
+  },
+  {
+    id: "rose-blush",
+    name: "Rose Blush",
+    mood: [
+      "playful",
+      "beauty",
+      "warm",
+      "friendly"
+    ],
+    bg: "#1a0d14",
+    surface: "#2a1420",
+    primary: "#f472b6",
+    accent: "#fb7185",
+    on: "#fff0f7",
+    from: "#F472B6",
+    to: "#FB7185"
+  },
+  {
+    id: "ocean-teal",
+    name: "Ocean Teal",
+    mood: [
+      "calm",
+      "trust",
+      "medical",
+      "clean"
+    ],
+    bg: "#06141a",
+    surface: "#0b2029",
+    primary: "#14b8a6",
+    accent: "#06b6d4",
+    on: "#e8fdfb",
+    from: "#14B8A6",
+    to: "#06B6D4"
+  },
+  {
+    id: "slate-mono",
+    name: "Slate Mono",
+    mood: [
+      "minimal",
+      "mono",
+      "corporate",
+      "modern"
+    ],
+    bg: "#0a0a0b",
+    surface: "#17181b",
+    primary: "#e5e7eb",
+    accent: "#9ca3af",
+    on: "#f8fafc",
+    from: "#E5E7EB",
+    to: "#9CA3AF"
+  },
+  {
+    id: "ink-noir",
+    name: "Ink Noir",
+    mood: [
+      "minimal",
+      "mono",
+      "luxe",
+      "bold"
+    ],
+    bg: "#0a0a0a",
+    surface: "#161616",
+    primary: "#fafafa",
+    accent: "#d4d4d4",
+    on: "#ffffff",
+    from: "#FAFAFA",
+    to: "#A3A3A3"
+  },
+  {
+    id: "coral-crush",
+    name: "Coral Crush",
+    mood: [
+      "playful",
+      "food",
+      "warm",
+      "energy"
+    ],
+    bg: "#1a0f0c",
+    surface: "#2a1712",
+    primary: "#fb7185",
+    accent: "#fbbf24",
+    on: "#fff3ee",
+    from: "#FB7185",
+    to: "#FBBF24"
+  },
+  {
+    id: "deep-indigo",
+    name: "Deep Indigo",
+    mood: [
+      "finance",
+      "trust",
+      "corporate",
+      "tech"
+    ],
+    bg: "#0a0d1a",
+    surface: "#12172b",
+    primary: "#6366f1",
+    accent: "#818cf8",
+    on: "#eef0ff",
+    from: "#6366F1",
+    to: "#818CF8"
+  },
+  {
+    id: "emerald-lux",
+    name: "Emerald Lux",
+    mood: [
+      "luxe",
+      "finance",
+      "premium",
+      "eco"
+    ],
+    bg: "#06140d",
+    surface: "#0c2117",
+    primary: "#10b981",
+    accent: "#d4af37",
+    on: "#eafef4",
+    from: "#10B981",
+    to: "#D4AF37"
+  },
+  {
+    id: "cyber-lime",
+    name: "Cyber Lime",
+    mood: [
+      "tech",
+      "bold",
+      "future",
+      "energy"
+    ],
+    bg: "#0a0f08",
+    surface: "#141d0d",
+    primary: "#a3e635",
+    accent: "#22d3ee",
+    on: "#f4ffe6",
+    from: "#A3E635",
+    to: "#22D3EE"
+  },
+  {
+    id: "berry-wine",
+    name: "Berry Wine",
+    mood: [
+      "luxe",
+      "beauty",
+      "warm",
+      "premium"
+    ],
+    bg: "#160a12",
+    surface: "#25121f",
+    primary: "#be185d",
+    accent: "#9333ea",
+    on: "#fdeef6",
+    from: "#BE185D",
+    to: "#9333EA"
+  },
+  {
+    id: "sky-fresh",
+    name: "Sky Fresh",
+    mood: [
+      "clean",
+      "friendly",
+      "calm",
+      "medical"
+    ],
+    bg: "#081018",
+    surface: "#0f1d2b",
+    primary: "#0ea5e9",
+    accent: "#38bdf8",
+    on: "#eef8ff",
+    from: "#0EA5E9",
+    to: "#38BDF8"
+  },
+  {
+    id: "terra-clay",
+    name: "Terra Clay",
+    mood: [
+      "organic",
+      "warm",
+      "earthy",
+      "heritage"
+    ],
+    bg: "#150f0a",
+    surface: "#241a11",
+    primary: "#c2703d",
+    accent: "#a3762b",
+    on: "#fbf1e6",
+    from: "#C2703D",
+    to: "#A3762B"
+  },
+  {
+    id: "grape-soda",
+    name: "Grape Soda",
+    mood: [
+      "playful",
+      "creative",
+      "bold",
+      "friendly"
+    ],
+    bg: "#100a1a",
+    surface: "#1c122b",
+    primary: "#8b5cf6",
+    accent: "#ec4899",
+    on: "#f4efff",
+    from: "#8B5CF6",
+    to: "#EC4899"
+  },
+  {
+    id: "mint-clean",
+    name: "Mint Clean",
+    mood: [
+      "clean",
+      "eco",
+      "health",
+      "calm"
+    ],
+    bg: "#08140f",
+    surface: "#0f231b",
+    primary: "#34d399",
+    accent: "#a7f3d0",
+    on: "#effef7",
+    from: "#34D399",
+    to: "#A7F3D0"
+  },
+  {
+    id: "crimson-bold",
+    name: "Crimson Bold",
+    mood: [
+      "bold",
+      "energy",
+      "sport",
+      "food"
+    ],
+    bg: "#160809",
+    surface: "#260d0f",
+    primary: "#dc2626",
+    accent: "#f59e0b",
+    on: "#fff0ee",
+    from: "#DC2626",
+    to: "#F59E0B"
+  },
+  {
+    id: "steel-blue",
+    name: "Steel Blue",
+    mood: [
+      "corporate",
+      "trust",
+      "industrial",
+      "tech"
+    ],
+    bg: "#0a0e12",
+    surface: "#141b22",
+    primary: "#64748b",
+    accent: "#0ea5e9",
+    on: "#eef3f8",
+    from: "#64748B",
+    to: "#0EA5E9"
+  },
+  {
+    id: "amber-glow",
+    name: "Amber Glow",
+    mood: [
+      "warm",
+      "friendly",
+      "energy",
+      "food"
+    ],
+    bg: "#161005",
+    surface: "#261c0a",
+    primary: "#f59e0b",
+    accent: "#fcd34d",
+    on: "#fff8e8",
+    from: "#F59E0B",
+    to: "#FCD34D"
+  },
+  {
+    id: "aqua-marine",
+    name: "Aqua Marine",
+    mood: [
+      "calm",
+      "clean",
+      "travel",
+      "fresh"
+    ],
+    bg: "#06131a",
+    surface: "#0b2029",
+    primary: "#06b6d4",
+    accent: "#2dd4bf",
+    on: "#e8fcff",
+    from: "#06B6D4",
+    to: "#2DD4BF"
+  },
+  {
+    id: "plum-noir",
+    name: "Plum Noir",
+    mood: [
+      "luxe",
+      "creative",
+      "mono",
+      "elegant"
+    ],
+    bg: "#0d0912",
+    surface: "#181020",
+    primary: "#a855f7",
+    accent: "#6b7280",
+    on: "#f2ecfb",
+    from: "#A855F7",
+    to: "#6B7280"
+  },
+  {
+    id: "graphite-orange",
+    name: "Graphite Orange",
+    mood: [
+      "industrial",
+      "bold",
+      "sport",
+      "modern"
+    ],
+    bg: "#0b0b0d",
+    surface: "#17181c",
+    primary: "#f97316",
+    accent: "#e5e7eb",
+    on: "#fafafa",
+    from: "#F97316",
+    to: "#E5E7EB"
+  },
+  {
+    id: "teal-gold",
+    name: "Teal Gold",
+    mood: [
+      "luxe",
+      "finance",
+      "premium",
+      "corporate"
+    ],
+    bg: "#06130f",
+    surface: "#0b201a",
+    primary: "#0f9d8f",
+    accent: "#d4af37",
+    on: "#eafcf7",
+    from: "#0F9D8F",
+    to: "#D4AF37"
+  },
+  {
+    id: "sunrise-coral",
+    name: "Sunrise Coral",
+    mood: [
+      "warm",
+      "food",
+      "friendly",
+      "energy"
+    ],
+    bg: "#1a0e0a",
+    surface: "#2a1710",
+    primary: "#ff7a59",
+    accent: "#ffd166",
+    on: "#fff3ee",
+    from: "#FF7A59",
+    to: "#FFD166"
+  },
+  {
+    id: "deep-forest",
+    name: "Deep Forest",
+    mood: [
+      "eco",
+      "heritage",
+      "calm",
+      "organic"
+    ],
+    bg: "#071310",
+    surface: "#0d201b",
+    primary: "#2f855a",
+    accent: "#a3b18a",
+    on: "#eafaf2",
+    from: "#2F855A",
+    to: "#A3B18A"
+  },
+  {
+    id: "neon-magenta",
+    name: "Neon Magenta",
+    mood: [
+      "creative",
+      "bold",
+      "playful",
+      "future"
+    ],
+    bg: "#120a12",
+    surface: "#201220",
+    primary: "#e91e8c",
+    accent: "#22d3ee",
+    on: "#ffeef8",
+    from: "#E91E8C",
+    to: "#22D3EE"
+  },
+  {
+    id: "arctic-blue",
+    name: "Arctic Blue",
+    mood: [
+      "clean",
+      "medical",
+      "tech",
+      "calm"
+    ],
+    bg: "#07101a",
+    surface: "#0d1d2b",
+    primary: "#2b8fe0",
+    accent: "#8ed1fc",
+    on: "#eef7ff",
+    from: "#2B8FE0",
+    to: "#8ED1FC"
+  },
+  {
+    id: "charcoal-lime",
+    name: "Charcoal Lime",
+    mood: [
+      "industrial",
+      "tech",
+      "bold",
+      "sport"
+    ],
+    bg: "#0c0d0a",
+    surface: "#171a12",
+    primary: "#c6f135",
+    accent: "#64748b",
+    on: "#f6ffe6",
+    from: "#C6F135",
+    to: "#64748B"
+  },
+  {
+    id: "lavender-dream",
+    name: "Lavender Dream",
+    mood: [
+      "beauty",
+      "playful",
+      "calm",
+      "friendly"
+    ],
+    bg: "#100c18",
+    surface: "#1b1528",
+    primary: "#a78bfa",
+    accent: "#f0abfc",
+    on: "#f4efff",
+    from: "#A78BFA",
+    to: "#F0ABFC"
+  },
+  {
+    id: "ruby-noir",
+    name: "Ruby Noir",
+    mood: [
+      "luxe",
+      "beauty",
+      "bold",
+      "premium"
+    ],
+    bg: "#140708",
+    surface: "#220d10",
+    primary: "#e11d48",
+    accent: "#f59e0b",
+    on: "#ffeef1",
+    from: "#E11D48",
+    to: "#F59E0B"
+  },
+  {
+    id: "honey-amber",
+    name: "Honey Amber",
+    mood: [
+      "warm",
+      "food",
+      "heritage",
+      "friendly"
+    ],
+    bg: "#161006",
+    surface: "#241a0a",
+    primary: "#e0a92e",
+    accent: "#c2703d",
+    on: "#fff7e6",
+    from: "#E0A92E",
+    to: "#C2703D"
+  },
+  {
+    id: "cobalt-electric",
+    name: "Cobalt Electric",
+    mood: [
+      "tech",
+      "bold",
+      "future",
+      "trust"
+    ],
+    bg: "#080b1a",
+    surface: "#101630",
+    primary: "#2f5cff",
+    accent: "#22d3ee",
+    on: "#eef1ff",
+    from: "#2F5CFF",
+    to: "#22D3EE"
+  },
+  {
+    id: "sage-earth",
+    name: "Sage Earth",
+    mood: [
+      "eco",
+      "organic",
+      "calm",
+      "health"
+    ],
+    bg: "#0d120c",
+    surface: "#171f14",
+    primary: "#78a662",
+    accent: "#c9a26b",
+    on: "#f1f8ea",
+    from: "#78A662",
+    to: "#C9A26B"
+  },
+  {
+    id: "peach-cream",
+    name: "Peach Cream",
+    mood: [
+      "playful",
+      "beauty",
+      "friendly",
+      "kids"
+    ],
+    bg: "#1a1210",
+    surface: "#2a1e18",
+    primary: "#ff9e80",
+    accent: "#ffcfa3",
+    on: "#fff4ee",
+    from: "#FF9E80",
+    to: "#FFCFA3"
+  },
+  {
+    id: "crypto-gold",
+    name: "Crypto Gold",
+    from: "#F7931A",
+    to: "#7B3F00",
+    primary: "#F7931A",
+    on: "#FFFFFF",
+    bg: "#1A1206",
+    surface: "#2A1E0C",
+    mood: [
+      "crypto",
+      "finance",
+      "bold",
+      "tech"
+    ],
+    accent: "#FFC24B"
+  },
+  {
+    id: "coral-reef",
+    name: "Coral Reef",
+    from: "#FF6B6B",
+    to: "#FF9E7D",
+    primary: "#FF6B6B",
+    on: "#FFFFFF",
+    bg: "#2A1414",
+    surface: "#3A1E1E",
+    mood: [
+      "playful",
+      "food",
+      "warm",
+      "creative"
+    ],
+    accent: "#FFD07D"
+  },
+  {
+    id: "nordic-slate",
+    name: "Nordic Slate",
+    from: "#64748B",
+    to: "#334155",
+    primary: "#475569",
+    on: "#FFFFFF",
+    bg: "#0F172A",
+    surface: "#1E293B",
+    mood: [
+      "corporate",
+      "minimal",
+      "modern",
+      "legal"
+    ],
+    accent: "#94A3B8"
+  },
+  {
+    id: "botanic",
+    name: "Botanic",
+    from: "#4D7C4D",
+    to: "#2F5233",
+    primary: "#3E7A3E",
+    on: "#FFFFFF",
+    bg: "#0F1A0F",
+    surface: "#1A2A1A",
+    mood: [
+      "eco",
+      "organic",
+      "health",
+      "calm"
+    ],
+    accent: "#8FBF6F"
+  },
+  {
+    id: "berry-plum",
+    name: "Berry Plum",
+    from: "#A21CAF",
+    to: "#6B21A8",
+    primary: "#A21CAF",
+    on: "#FFFFFF",
+    bg: "#1A0A1E",
+    surface: "#2A122E",
+    mood: [
+      "beauty",
+      "luxury",
+      "creative",
+      "bold"
+    ],
+    accent: "#E879F9"
+  },
+  {
+    id: "deep-teal",
+    name: "Deep Teal",
+    from: "#0D9488",
+    to: "#065F5B",
+    primary: "#0D9488",
+    on: "#FFFFFF",
+    bg: "#04201E",
+    surface: "#08302C",
+    mood: [
+      "health",
+      "corporate",
+      "calm",
+      "tech"
+    ],
+    accent: "#5EEAD4"
+  }
+];
+
+// src/data/fonts.json
+var fonts_default = [
+  { id: "grotesk-modern", display: "Space Grotesk", body: "Inter", weight: 700, mood: ["tech", "modern", "bold", "startup"], stack: "'Space Grotesk', 'Inter', system-ui, sans-serif" },
+  { id: "geist-clean", display: "Sora", body: "Inter", weight: 700, mood: ["tech", "clean", "corporate", "modern"], stack: "'Sora', 'Inter', system-ui, sans-serif" },
+  { id: "poppins-round", display: "Poppins", body: "Poppins", weight: 700, mood: ["playful", "friendly", "startup", "food"], stack: "'Poppins', 'Segoe UI', system-ui, sans-serif" },
+  { id: "montserrat-strong", display: "Montserrat", body: "Inter", weight: 800, mood: ["bold", "corporate", "sport", "modern"], stack: "'Montserrat', system-ui, sans-serif" },
+  { id: "playfair-luxe", display: "Playfair Display", body: "Lora", weight: 700, mood: ["luxe", "heritage", "elegant", "beauty"], stack: "'Playfair Display', Georgia, serif" },
+  { id: "cormorant-lux", display: "Cormorant Garamond", body: "EB Garamond", weight: 600, mood: ["luxe", "elegant", "premium", "heritage"], stack: "'Cormorant Garamond', Georgia, serif" },
+  { id: "dmserif-editorial", display: "DM Serif Display", body: "DM Sans", weight: 400, mood: ["editorial", "elegant", "creative", "premium"], stack: "'DM Serif Display', Georgia, serif" },
+  { id: "archivo-industrial", display: "Archivo", body: "Archivo", weight: 800, mood: ["industrial", "bold", "sport", "modern"], stack: "'Archivo', 'Arial Narrow', system-ui, sans-serif" },
+  { id: "manrope-soft", display: "Manrope", body: "Manrope", weight: 700, mood: ["clean", "calm", "medical", "startup"], stack: "'Manrope', system-ui, sans-serif" },
+  { id: "outfit-geometric", display: "Outfit", body: "Inter", weight: 600, mood: ["modern", "minimal", "tech", "clean"], stack: "'Outfit', system-ui, sans-serif" },
+  { id: "fraunces-craft", display: "Fraunces", body: "Newsreader", weight: 600, mood: ["organic", "heritage", "craft", "warm"], stack: "'Fraunces', Georgia, serif" },
+  { id: "quicksand-friendly", display: "Quicksand", body: "Nunito", weight: 700, mood: ["friendly", "playful", "beauty", "calm"], stack: "'Quicksand', 'Nunito', system-ui, sans-serif" },
+  { id: "orbitron-future", display: "Orbitron", body: "Rajdhani", weight: 700, mood: ["future", "tech", "sport", "bold"], stack: "'Orbitron', 'Rajdhani', system-ui, sans-serif" },
+  { id: "bricolage-quirk", display: "Bricolage Grotesque", body: "Inter", weight: 700, mood: ["creative", "startup", "modern", "playful"], stack: "'Bricolage Grotesque', system-ui, sans-serif" },
+  { id: "lexend-clear", display: "Lexend", body: "Inter", weight: 600, mood: ["education", "clean", "friendly", "medical", "calm"], stack: "'Lexend', system-ui, sans-serif" },
+  { id: "anton-impact", display: "Anton", body: "Inter", weight: 400, mood: ["bold", "sport", "industrial", "energy"], stack: "'Anton', 'Arial Narrow', system-ui, sans-serif" },
+  { id: "baloo-kids", display: "Baloo 2", body: "Nunito", weight: 700, mood: ["kids", "playful", "friendly", "food"], stack: "'Baloo 2', 'Nunito', system-ui, sans-serif" },
+  { id: "libre-editorial", display: "Libre Franklin", body: "Lora", weight: 700, mood: ["editorial", "corporate", "heritage", "elegant", "legal"], stack: "'Libre Franklin', Georgia, serif" }
+];
+
+// src/data/icons.json
+var icons_default = [
+  {
+    key: "bolt",
+    keywords: [
+      "energy",
+      "power",
+      "fast",
+      "electric",
+      "speed",
+      "charge",
+      "quick"
+    ],
+    svg: "<path d='M13 2 L4 14 H11 L10 22 L20 9 H13 Z'/>"
+  },
+  {
+    key: "leaf",
+    keywords: [
+      "eco",
+      "nature",
+      "green",
+      "organic",
+      "plant",
+      "garden",
+      "bio",
+      "sustainable"
+    ],
+    svg: "<path d='M4 20 C4 10 10 4 20 4 C20 14 14 20 4 20 Z'/><path d='M4 20 C9 15 14 12 18 10'/>"
+  },
+  {
+    key: "cup",
+    keywords: [
+      "coffee",
+      "cafe",
+      "tea",
+      "drink",
+      "warm",
+      "beverage",
+      "espresso",
+      "brew"
+    ],
+    svg: "<path d='M5 8 H17 V13 A5 5 0 0 1 12 18 H10 A5 5 0 0 1 5 13 Z'/><path d='M17 9 H19 A2 2 0 0 1 19 13 H17'/><path d='M8 3 V5 M11 3 V5 M14 3 V5'/>"
+  },
+  {
+    key: "rocket",
+    keywords: [
+      "launch",
+      "startup",
+      "fast",
+      "space",
+      "growth",
+      "boost",
+      "ship"
+    ],
+    svg: "<path d='M12 3 C15 6 16 10 16 13 L8 13 C8 10 9 6 12 3 Z'/><circle cx='12' cy='9' r='1.5'/><path d='M8 13 L6 17 L9 15 M16 13 L18 17 L15 15'/>"
+  },
+  {
+    key: "cart",
+    keywords: [
+      "shop",
+      "store",
+      "ecommerce",
+      "retail",
+      "buy",
+      "market",
+      "cart",
+      "grocery"
+    ],
+    svg: "<circle cx='9' cy='20' r='1'/><circle cx='17' cy='20' r='1'/><path d='M3 4 H5 L7 15 H18 L20 7 H6'/>"
+  },
+  {
+    key: "chart",
+    keywords: [
+      "finance",
+      "growth",
+      "analytics",
+      "data",
+      "stats",
+      "trade",
+      "invest",
+      "report"
+    ],
+    svg: "<path d='M4 4 V20 H20'/><polyline points='7 15 11 10 14 13 19 6'/>"
+  },
+  {
+    key: "code",
+    keywords: [
+      "dev",
+      "tech",
+      "software",
+      "api",
+      "program",
+      "developer",
+      "engineering",
+      "web"
+    ],
+    svg: "<polyline points='9 8 5 12 9 16'/><polyline points='15 8 19 12 15 16'/>"
+  },
+  {
+    key: "cloud",
+    keywords: [
+      "cloud",
+      "saas",
+      "storage",
+      "hosting",
+      "weather",
+      "backup",
+      "server"
+    ],
+    svg: "<path d='M7 18 A4 4 0 0 1 7 10 A5 5 0 0 1 17 10 A3.5 3.5 0 0 1 17 18 Z'/>"
+  },
+  {
+    key: "heart",
+    keywords: [
+      "health",
+      "care",
+      "love",
+      "charity",
+      "beauty",
+      "wellness",
+      "dating"
+    ],
+    svg: "<path d='M12 20 C6 15 3 12 3 8 A4 4 0 0 1 12 6 A4 4 0 0 1 21 8 C21 12 18 15 12 20 Z'/>"
+  },
+  {
+    key: "star",
+    keywords: [
+      "quality",
+      "rating",
+      "premium",
+      "favorite",
+      "best",
+      "review",
+      "award"
+    ],
+    svg: "<path d='M12 3 L14.6 9 L21 9.5 L16 13.8 L17.6 20 L12 16.5 L6.4 20 L8 13.8 L3 9.5 L9.4 9 Z'/>"
+  },
+  {
+    key: "shield",
+    keywords: [
+      "security",
+      "trust",
+      "protect",
+      "insurance",
+      "safe",
+      "guard",
+      "defense",
+      "cyber"
+    ],
+    svg: "<path d='M12 3 L20 6 V11 C20 16 16 20 12 21 C8 20 4 16 4 11 V6 Z'/>"
+  },
+  {
+    key: "globe",
+    keywords: [
+      "global",
+      "world",
+      "travel",
+      "network",
+      "web",
+      "international",
+      "geo"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><path d='M3 12 H21 M12 3 C15 6 15 18 12 21 C9 18 9 6 12 3'/>"
+  },
+  {
+    key: "camera",
+    keywords: [
+      "photo",
+      "media",
+      "studio",
+      "creative",
+      "photography",
+      "video",
+      "capture"
+    ],
+    svg: "<rect x='3' y='7' width='18' height='13' rx='2'/><circle cx='12' cy='13' r='3.5'/><path d='M8 7 L9.5 4 H14.5 L16 7'/>"
+  },
+  {
+    key: "brush",
+    keywords: [
+      "art",
+      "design",
+      "paint",
+      "creative",
+      "studio",
+      "agency",
+      "draw"
+    ],
+    svg: "<path d='M4 20 C4 16 7 15 9 15 C9 18 8 20 4 20 Z'/><path d='M9 15 L18 6 A1.5 1.5 0 0 1 20 8 L11 17'/>"
+  },
+  {
+    key: "book",
+    keywords: [
+      "education",
+      "learn",
+      "publish",
+      "read",
+      "school",
+      "academy",
+      "course",
+      "library"
+    ],
+    svg: "<path d='M4 5 A2 2 0 0 1 6 3 H12 V19 H6 A2 2 0 0 0 4 21 Z'/><path d='M20 5 A2 2 0 0 0 18 3 H12 V19 H18 A2 2 0 0 1 20 21 Z'/>"
+  },
+  {
+    key: "wrench",
+    keywords: [
+      "repair",
+      "service",
+      "build",
+      "tools",
+      "fix",
+      "maintenance",
+      "mechanic"
+    ],
+    svg: "<path d='M15 4 A5 5 0 0 0 8.5 10.5 L4 15 V20 H9 L13.5 15.5 A5 5 0 0 0 20 9 L16.5 12.5 H11.5 V7.5 Z'/>"
+  },
+  {
+    key: "gear",
+    keywords: [
+      "settings",
+      "tech",
+      "engineering",
+      "config",
+      "industrial",
+      "system",
+      "process"
+    ],
+    svg: "<circle cx='12' cy='12' r='3.2'/><path d='M12 3 V6 M12 18 V21 M3 12 H6 M18 12 H21 M5.6 5.6 L7.7 7.7 M16.3 16.3 L18.4 18.4 M18.4 5.6 L16.3 7.7 M7.7 16.3 L5.6 18.4'/>"
+  },
+  {
+    key: "chat",
+    keywords: [
+      "message",
+      "community",
+      "social",
+      "support",
+      "talk",
+      "forum",
+      "chat",
+      "connect"
+    ],
+    svg: "<path d='M4 5 H20 V16 H12 L7 20 V16 H4 Z'/>"
+  },
+  {
+    key: "pin",
+    keywords: [
+      "location",
+      "map",
+      "place",
+      "local",
+      "travel",
+      "navigation",
+      "geo",
+      "address"
+    ],
+    svg: "<path d='M12 21 C12 21 5 14 5 9 A7 7 0 0 1 19 9 C19 14 12 21 12 21 Z'/><circle cx='12' cy='9' r='2.5'/>"
+  },
+  {
+    key: "home",
+    keywords: [
+      "home",
+      "realestate",
+      "house",
+      "property",
+      "living",
+      "estate",
+      "build",
+      "interior"
+    ],
+    svg: "<path d='M4 11 L12 4 L20 11'/><path d='M6 10 V20 H18 V10'/>"
+  },
+  {
+    key: "shop",
+    keywords: [
+      "store",
+      "market",
+      "retail",
+      "boutique",
+      "business",
+      "vendor",
+      "mall"
+    ],
+    svg: "<path d='M4 9 L5 4 H19 L20 9 A3 3 0 0 1 14 9 A3 3 0 0 1 8 9 A3 3 0 0 1 4 9 Z'/><path d='M5 9 V20 H19 V9'/>"
+  },
+  {
+    key: "truck",
+    keywords: [
+      "delivery",
+      "logistics",
+      "shipping",
+      "transport",
+      "move",
+      "courier",
+      "freight"
+    ],
+    svg: "<rect x='2' y='7' width='12' height='9'/><path d='M14 10 H18 L21 13 V16 H14 Z'/><circle cx='7' cy='18' r='1.5'/><circle cx='17' cy='18' r='1.5'/>"
+  },
+  {
+    key: "wallet",
+    keywords: [
+      "finance",
+      "money",
+      "pay",
+      "bank",
+      "wallet",
+      "fintech",
+      "payment",
+      "budget"
+    ],
+    svg: "<rect x='3' y='6' width='18' height='13' rx='2'/><path d='M3 10 H21'/><circle cx='17' cy='14' r='1'/>"
+  },
+  {
+    key: "coin",
+    keywords: [
+      "money",
+      "finance",
+      "crypto",
+      "currency",
+      "pay",
+      "token",
+      "gold",
+      "cash"
+    ],
+    svg: "<circle cx='12' cy='12' r='8'/><path d='M12 8 V16 M9.5 9.5 H13.5 A2 2 0 0 1 13.5 12 H10.5 A2 2 0 0 0 10.5 14.5 H14.5'/>"
+  },
+  {
+    key: "phone",
+    keywords: [
+      "mobile",
+      "contact",
+      "call",
+      "app",
+      "telecom",
+      "device",
+      "smartphone"
+    ],
+    svg: "<rect x='7' y='3' width='10' height='18' rx='2'/><path d='M11 18 H13'/>"
+  },
+  {
+    key: "wifi",
+    keywords: [
+      "network",
+      "internet",
+      "connect",
+      "signal",
+      "telecom",
+      "wireless",
+      "isp"
+    ],
+    svg: "<path d='M4 9 A12 12 0 0 1 20 9'/><path d='M7 12.5 A8 8 0 0 1 17 12.5'/><path d='M10 16 A3.5 3.5 0 0 1 14 16'/><circle cx='12' cy='19' r='0.6'/>"
+  },
+  {
+    key: "music",
+    keywords: [
+      "music",
+      "audio",
+      "sound",
+      "media",
+      "entertainment",
+      "podcast",
+      "song"
+    ],
+    svg: "<circle cx='7' cy='18' r='2'/><circle cx='17' cy='16' r='2'/><path d='M9 18 V6 L19 4 V16'/>"
+  },
+  {
+    key: "fork",
+    keywords: [
+      "food",
+      "restaurant",
+      "dining",
+      "cafe",
+      "kitchen",
+      "chef",
+      "meal",
+      "eat"
+    ],
+    svg: "<path d='M7 3 V9 A2 2 0 0 0 11 9 V3 M9 9 V21 M15 3 C13 4 13 9 15 10 V21'/>"
+  },
+  {
+    key: "scissors",
+    keywords: [
+      "barber",
+      "salon",
+      "beauty",
+      "craft",
+      "cut",
+      "hair",
+      "tailor",
+      "stylist"
+    ],
+    svg: "<circle cx='7' cy='7' r='2.5'/><circle cx='7' cy='17' r='2.5'/><path d='M9 8.5 L20 17 M9 15.5 L20 7'/>"
+  },
+  {
+    key: "paw",
+    keywords: [
+      "pet",
+      "animal",
+      "vet",
+      "care",
+      "dog",
+      "cat",
+      "wildlife"
+    ],
+    svg: "<circle cx='8' cy='9' r='1.7'/><circle cx='16' cy='9' r='1.7'/><circle cx='5.5' cy='13' r='1.4'/><circle cx='18.5' cy='13' r='1.4'/><path d='M12 12 C15 12 17 15 16 18 C15 20 9 20 8 18 C7 15 9 12 12 12 Z'/>"
+  },
+  {
+    key: "sun",
+    keywords: [
+      "energy",
+      "solar",
+      "weather",
+      "bright",
+      "summer",
+      "power",
+      "light"
+    ],
+    svg: "<circle cx='12' cy='12' r='4'/><path d='M12 2 V5 M12 19 V22 M2 12 H5 M19 12 H22 M4.9 4.9 L7 7 M17 17 L19.1 19.1 M19.1 4.9 L17 7 M7 17 L4.9 19.1'/>"
+  },
+  {
+    key: "mountain",
+    keywords: [
+      "travel",
+      "outdoor",
+      "adventure",
+      "nature",
+      "peak",
+      "hiking",
+      "summit"
+    ],
+    svg: "<path d='M3 19 L9 8 L13 14 L16 9 L21 19 Z'/>"
+  },
+  {
+    key: "wave",
+    keywords: [
+      "water",
+      "ocean",
+      "flow",
+      "fluid",
+      "beach",
+      "sea",
+      "surf",
+      "liquid"
+    ],
+    svg: "<path d='M3 8 C6 5 8 11 12 8 C16 5 18 11 21 8 M3 13 C6 10 8 16 12 13 C16 10 18 16 21 13 M3 18 C6 15 8 21 12 18 C16 15 18 21 21 18'/>"
+  },
+  {
+    key: "hexagon",
+    keywords: [
+      "tech",
+      "blockchain",
+      "structure",
+      "geometric",
+      "hex",
+      "modular",
+      "grid"
+    ],
+    svg: "<path d='M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z'/>"
+  },
+  {
+    key: "spark",
+    keywords: [
+      "magic",
+      "ai",
+      "new",
+      "creative",
+      "shine",
+      "smart",
+      "innovation"
+    ],
+    svg: "<path d='M12 3 C12 8 13 11 20 12 C13 13 12 16 12 21 C12 16 11 13 4 12 C11 11 12 8 12 3 Z'/>"
+  },
+  {
+    key: "drop",
+    keywords: [
+      "water",
+      "clean",
+      "eco",
+      "medical",
+      "liquid",
+      "pure",
+      "hydro",
+      "laundry"
+    ],
+    svg: "<path d='M12 3 C12 3 6 10 6 15 A6 6 0 0 0 18 15 C18 10 12 3 12 3 Z'/>"
+  },
+  {
+    key: "flame",
+    keywords: [
+      "fire",
+      "energy",
+      "hot",
+      "cook",
+      "passion",
+      "grill",
+      "heat",
+      "bbq"
+    ],
+    svg: "<path d='M12 21 A6 6 0 0 0 18 15 C18 10 14 9 15 4 C11 6 8 9 8 13 A4 4 0 0 0 10 16 C9 12 11 11 12 10 C12 13 15 13 14 17 A3 3 0 0 1 12 21 Z'/>"
+  },
+  {
+    key: "cube",
+    keywords: [
+      "product",
+      "box",
+      "package",
+      "build",
+      "3d",
+      "block",
+      "logistics",
+      "supply"
+    ],
+    svg: "<path d='M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z'/><path d='M4 7.5 L12 12 L20 7.5 M12 12 V21'/>"
+  },
+  {
+    key: "eye",
+    keywords: [
+      "vision",
+      "watch",
+      "view",
+      "security",
+      "media",
+      "optics",
+      "monitor"
+    ],
+    svg: "<path d='M2 12 C5 6 9 5 12 5 C15 5 19 6 22 12 C19 18 15 19 12 19 C9 19 5 18 2 12 Z'/><circle cx='12' cy='12' r='3'/>"
+  },
+  {
+    key: "crown",
+    keywords: [
+      "luxe",
+      "premium",
+      "royal",
+      "king",
+      "best",
+      "vip",
+      "elite",
+      "gold"
+    ],
+    svg: "<path d='M4 18 V8 L8 12 L12 5 L16 12 L20 8 V18 Z'/><path d='M4 18 H20'/>"
+  },
+  {
+    key: "graduation",
+    keywords: [
+      "education",
+      "school",
+      "university",
+      "academy",
+      "learn",
+      "graduate",
+      "course",
+      "student"
+    ],
+    svg: "<path d='M2 9 L12 4 L22 9 L12 14 Z'/><path d='M6 11 V16 C6 17.5 9 19 12 19 C15 19 18 17.5 18 16 V11'/><path d='M22 9 V14'/>"
+  },
+  {
+    key: "dumbbell",
+    keywords: [
+      "gym",
+      "fitness",
+      "workout",
+      "sport",
+      "health",
+      "training",
+      "muscle",
+      "exercise"
+    ],
+    svg: "<path d='M3 9 V15 M6 8 V16 M18 8 V16 M21 9 V15 M6 12 H18'/>"
+  },
+  {
+    key: "scale",
+    keywords: [
+      "legal",
+      "law",
+      "justice",
+      "balance",
+      "attorney",
+      "court",
+      "lawyer",
+      "compliance"
+    ],
+    svg: "<path d='M12 3 V20 M5 20 H19 M12 5 L5 9 M12 5 L19 9'/><path d='M2 9 H8 L5 15 A3 3 0 0 0 8 15 Z M16 9 H22 L19 15 A3 3 0 0 0 22 15 Z'/>"
+  },
+  {
+    key: "key",
+    keywords: [
+      "realestate",
+      "access",
+      "unlock",
+      "property",
+      "rental",
+      "keys",
+      "estate"
+    ],
+    svg: "<circle cx='8' cy='8' r='4'/><path d='M11 11 L20 20 M17 17 L19 15 M15 15 L17 13'/>"
+  },
+  {
+    key: "plane",
+    keywords: [
+      "travel",
+      "flight",
+      "airline",
+      "trip",
+      "tourism",
+      "journey",
+      "holiday",
+      "send"
+    ],
+    svg: "<path d='M3 11 L21 3 L14 21 L11 13 Z'/><path d='M11 13 L21 3'/>"
+  },
+  {
+    key: "car",
+    keywords: [
+      "auto",
+      "car",
+      "ride",
+      "taxi",
+      "garage",
+      "mechanic",
+      "vehicle",
+      "drive",
+      "rental"
+    ],
+    svg: "<path d='M3 13 L5 8 H17 L20 13'/><path d='M2 13 H22 V17 H2 Z'/><circle cx='7' cy='17' r='1.5'/><circle cx='17' cy='17' r='1.5'/>"
+  },
+  {
+    key: "chip",
+    keywords: [
+      "tech",
+      "hardware",
+      "iot",
+      "ai",
+      "semiconductor",
+      "electronics",
+      "processor",
+      "chip",
+      "device"
+    ],
+    svg: "<rect x='7' y='7' width='10' height='10' rx='1.5'/><path d='M10 3 V6 M14 3 V6 M10 18 V21 M14 18 V21 M3 10 H6 M3 14 H6 M18 10 H21 M18 14 H21'/>"
+  },
+  {
+    key: "gift",
+    keywords: [
+      "gift",
+      "ecommerce",
+      "reward",
+      "celebration",
+      "store",
+      "present",
+      "surprise",
+      "loyalty"
+    ],
+    svg: "<rect x='3' y='9' width='18' height='11' rx='1'/><path d='M3 12 H21 M12 9 V20'/><path d='M12 9 C12 6 9 5 8 6.5 C7 8 9 9 12 9 C12 9 15 9 16 6.5 C15 5 12 6 12 9 Z'/>"
+  },
+  {
+    key: "calendar",
+    keywords: [
+      "schedule",
+      "booking",
+      "event",
+      "planner",
+      "date",
+      "calendar",
+      "appointment",
+      "agenda"
+    ],
+    svg: "<rect x='3' y='5' width='18' height='16' rx='2'/><path d='M3 9 H21 M8 3 V6 M16 3 V6'/><rect x='7' y='12' width='3' height='3'/>"
+  },
+  {
+    key: "clock",
+    keywords: [
+      "time",
+      "schedule",
+      "fast",
+      "productivity",
+      "hours",
+      "watch",
+      "timer",
+      "deadline"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><path d='M12 7 V12 L16 14'/>"
+  },
+  {
+    key: "mail",
+    keywords: [
+      "email",
+      "contact",
+      "newsletter",
+      "message",
+      "communication",
+      "inbox",
+      "mailer",
+      "crm"
+    ],
+    svg: "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 7 L12 13 L21 7'/>"
+  },
+  {
+    key: "lock",
+    keywords: [
+      "security",
+      "privacy",
+      "protect",
+      "safe",
+      "lock",
+      "password",
+      "vault",
+      "encrypt"
+    ],
+    svg: "<rect x='5' y='11' width='14' height='9' rx='2'/><path d='M8 11 V8 A4 4 0 0 1 16 8 V11'/>"
+  },
+  {
+    key: "tag",
+    keywords: [
+      "price",
+      "sale",
+      "retail",
+      "label",
+      "discount",
+      "tag",
+      "offer",
+      "deal",
+      "ecommerce"
+    ],
+    svg: "<path d='M3 3 H11 L21 13 L13 21 L3 11 Z'/><circle cx='7.5' cy='7.5' r='1.4'/>"
+  },
+  {
+    key: "brain",
+    keywords: [
+      "ai",
+      "smart",
+      "mind",
+      "learning",
+      "psychology",
+      "brain",
+      "intelligence",
+      "think",
+      "neural"
+    ],
+    svg: "<path d='M9 4 A3 3 0 0 0 6 7 A3 3 0 0 0 5 12 A3 3 0 0 0 7 17 A3 3 0 0 0 12 19 V4 A2 2 0 0 0 9 4 Z'/><path d='M12 4 A2 2 0 0 1 15 4 A3 3 0 0 1 18 7 A3 3 0 0 1 19 12 A3 3 0 0 1 17 17 A3 3 0 0 1 12 19'/>"
+  },
+  {
+    key: "flask",
+    keywords: [
+      "lab",
+      "science",
+      "chemistry",
+      "research",
+      "biotech",
+      "experiment",
+      "pharma",
+      "chemical"
+    ],
+    svg: "<path d='M9 3 H15 M10 3 V9 L5 18 A2 2 0 0 0 7 21 H17 A2 2 0 0 0 19 18 L14 9 V3'/><path d='M7.5 14 H16.5'/>"
+  },
+  {
+    key: "cross",
+    keywords: [
+      "medical",
+      "clinic",
+      "pharmacy",
+      "health",
+      "hospital",
+      "aid",
+      "plus",
+      "emergency"
+    ],
+    svg: "<rect x='4' y='4' width='16' height='16' rx='3'/><path d='M12 8 V16 M8 12 H16'/>"
+  },
+  {
+    key: "edit",
+    keywords: [
+      "write",
+      "content",
+      "blog",
+      "edit",
+      "author",
+      "copywriting",
+      "note",
+      "publish"
+    ],
+    svg: "<path d='M14 4 L20 10 L9 21 H3 V15 Z'/><path d='M13 5 L19 11'/>"
+  },
+  {
+    key: "megaphone",
+    keywords: [
+      "marketing",
+      "ads",
+      "promo",
+      "announce",
+      "pr",
+      "campaign",
+      "broadcast",
+      "launch",
+      "advertising"
+    ],
+    svg: "<path d='M3 10 V14 H6 L14 19 V5 L6 10 Z'/><path d='M17 9 A4 4 0 0 1 17 15'/>"
+  },
+  {
+    key: "target",
+    keywords: [
+      "goal",
+      "marketing",
+      "focus",
+      "aim",
+      "strategy",
+      "target",
+      "objective",
+      "precision",
+      "growth"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='5'/><circle cx='12' cy='12' r='1.5'/>"
+  },
+  {
+    key: "trophy",
+    keywords: [
+      "award",
+      "win",
+      "sport",
+      "achievement",
+      "best",
+      "trophy",
+      "champion",
+      "prize",
+      "league"
+    ],
+    svg: "<path d='M8 4 H16 V9 A4 4 0 0 1 8 9 Z'/><path d='M8 6 H5 A2 2 0 0 0 7 10 M16 6 H19 A2 2 0 0 1 17 10'/><path d='M12 13 V16 M9 20 H15 M10 20 V16 H14 V20'/>"
+  },
+  {
+    key: "building",
+    keywords: [
+      "office",
+      "corporate",
+      "business",
+      "company",
+      "enterprise",
+      "realestate",
+      "tower",
+      "firm"
+    ],
+    svg: "<rect x='5' y='3' width='14' height='18'/><path d='M9 7 H11 M13 7 H15 M9 11 H11 M13 11 H15 M9 15 H11 M13 15 H15 M10 21 V18 H14 V21'/>"
+  },
+  {
+    key: "lightbulb",
+    keywords: [
+      "idea",
+      "innovation",
+      "creative",
+      "startup",
+      "bright",
+      "invention",
+      "insight",
+      "smart"
+    ],
+    svg: "<path d='M9 17 H15 M10 20 H14'/><path d='M12 3 A6 6 0 0 0 8 14 H16 A6 6 0 0 0 12 3 Z'/>"
+  },
+  {
+    key: "gamepad",
+    keywords: [
+      "game",
+      "gaming",
+      "esports",
+      "play",
+      "entertainment",
+      "arcade",
+      "console",
+      "fun"
+    ],
+    svg: "<rect x='2' y='8' width='20' height='9' rx='4.5'/><path d='M7 11 V14 M5.5 12.5 H8.5'/><circle cx='16' cy='11.5' r='1'/><circle cx='18.5' cy='13.5' r='1'/>"
+  },
+  {
+    key: "shirt",
+    keywords: [
+      "fashion",
+      "clothing",
+      "apparel",
+      "boutique",
+      "retail",
+      "tshirt",
+      "wear",
+      "style"
+    ],
+    svg: "<path d='M8 4 L4 7 L6 10 L8 9 V20 H16 V9 L18 10 L20 7 L16 4 C16 6 8 6 8 4 Z'/>"
+  },
+  {
+    key: "balloon",
+    keywords: [
+      "kids",
+      "party",
+      "toy",
+      "children",
+      "fun",
+      "celebration",
+      "birthday",
+      "playful"
+    ],
+    svg: "<path d='M12 3 A5 6 0 0 0 12 15 A5 6 0 0 0 12 3 Z'/><path d='M12 15 V17 M11 17 C11 19 13 19 13 21'/>"
+  },
+  {
+    key: "palette-art",
+    keywords: [
+      "art",
+      "design",
+      "paint",
+      "creative",
+      "color",
+      "artist",
+      "gallery",
+      "illustration"
+    ],
+    svg: "<path d='M12 3 A9 9 0 1 0 12 21 A2 2 0 0 0 12 17 A2 2 0 0 1 14 15 H16 A5 5 0 0 0 21 10 C21 6 17 3 12 3 Z'/><circle cx='8' cy='9' r='1'/><circle cx='12' cy='7' r='1'/><circle cx='16' cy='9' r='1'/>"
+  },
+  {
+    key: "wheat",
+    keywords: [
+      "agriculture",
+      "farm",
+      "organic",
+      "grain",
+      "harvest",
+      "crop",
+      "wheat",
+      "rural"
+    ],
+    svg: "<path d='M12 21 V9 M12 9 C10 9 9 7 9 5 C11 5 12 7 12 9 C12 7 13 5 15 5 C15 7 14 9 12 9 M12 13 C10 13 9 11 9 9 M12 13 C14 13 15 11 15 9 M12 17 C10 17 9 15 9 13 M12 17 C14 17 15 15 15 13'/>"
+  },
+  {
+    key: "umbrella",
+    keywords: [
+      "insurance",
+      "protection",
+      "weather",
+      "umbrella",
+      "coverage",
+      "safe",
+      "shelter"
+    ],
+    svg: "<path d='M12 3 A9 6 0 0 1 21 9 H3 A9 6 0 0 1 12 3 Z'/><path d='M12 9 V19 A2 2 0 0 1 8 19'/>"
+  },
+  {
+    key: "tooth",
+    keywords: [
+      "dental",
+      "dentist",
+      "tooth",
+      "orthodontics",
+      "oral",
+      "clinic",
+      "smile"
+    ],
+    svg: "<path d='M12 3 C8 3 6 5 6 8 C6 12 7 21 9 21 C10.5 21 10 15 12 15 C14 15 13.5 21 15 21 C17 21 18 12 18 8 C18 5 16 3 12 3 Z'/>"
+  },
+  {
+    key: "glasses",
+    keywords: [
+      "optometry",
+      "eyewear",
+      "glasses",
+      "vision",
+      "optical",
+      "fashion",
+      "sunglasses"
+    ],
+    svg: "<circle cx='6' cy='13' r='3'/><circle cx='18' cy='13' r='3'/><path d='M9 13 H15 M3 11 L5 8 H8 M21 11 L19 8 H16'/>"
+  },
+  {
+    key: "headphones",
+    keywords: [
+      "audio",
+      "dj",
+      "music",
+      "headphones",
+      "support",
+      "sound",
+      "gaming",
+      "helpdesk"
+    ],
+    svg: "<path d='M4 14 V12 A8 8 0 0 1 20 12 V14'/><rect x='3' y='14' width='3' height='5' rx='1.2'/><rect x='18' y='14' width='3' height='5' rx='1.2'/>"
+  },
+  {
+    key: "microphone",
+    keywords: [
+      "podcast",
+      "audio",
+      "voice",
+      "media",
+      "microphone",
+      "recording",
+      "radio",
+      "singer"
+    ],
+    svg: "<rect x='9' y='3' width='6' height='11' rx='3'/><path d='M6 11 A6 6 0 0 0 18 11 M12 17 V21 M9 21 H15'/>"
+  },
+  {
+    key: "hardhat",
+    keywords: [
+      "construction",
+      "build",
+      "contractor",
+      "hardhat",
+      "engineering",
+      "safety",
+      "builder"
+    ],
+    svg: "<path d='M4 16 A8 8 0 0 1 20 16 Z'/><path d='M10 8 V4 H14 V8 M2 16 H22'/>"
+  },
+  {
+    key: "people",
+    keywords: [
+      "team",
+      "hr",
+      "community",
+      "people",
+      "agency",
+      "group",
+      "social",
+      "recruiting",
+      "network"
+    ],
+    svg: "<circle cx='8' cy='8' r='3'/><circle cx='16' cy='8' r='3'/><path d='M3 20 C3 15 6 14 8 14 C10 14 13 15 13 20 M11 20 C11 16 14 14 16 14 C18 14 21 15 21 20'/>"
+  },
+  {
+    key: "gem",
+    keywords: [
+      "jewelry",
+      "luxury",
+      "gem",
+      "diamond",
+      "premium",
+      "beauty",
+      "boutique",
+      "crystal"
+    ],
+    svg: "<path d='M6 3 H18 L22 9 L12 21 L2 9 Z'/><path d='M2 9 H22 M6 3 L9 9 M18 3 L15 9 M9 9 L12 21 L15 9'/>"
+  },
+  {
+    key: "anchor",
+    keywords: [
+      "marine",
+      "nautical",
+      "anchor",
+      "travel",
+      "boat",
+      "sea",
+      "harbor",
+      "shipping"
+    ],
+    svg: "<circle cx='12' cy='5' r='2'/><path d='M12 7 V21 M5 13 A7 7 0 0 0 19 13 M8 10 H16'/>"
+  },
+  {
+    key: "compass",
+    keywords: [
+      "travel",
+      "navigation",
+      "compass",
+      "adventure",
+      "explore",
+      "direction",
+      "outdoor",
+      "guide"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><path d='M15 9 L11 11 L9 15 L13 13 Z'/>"
+  },
+  {
+    key: "spray",
+    keywords: [
+      "cleaning",
+      "service",
+      "spray",
+      "hygiene",
+      "sanitize",
+      "laundry",
+      "housekeeping"
+    ],
+    svg: "<rect x='7' y='8' width='6' height='12' rx='1'/><path d='M8 8 V5 H12 V8 M13 6 H16 M13 4 H16 M13 8 H16'/>"
+  },
+  {
+    key: "battery",
+    keywords: [
+      "energy",
+      "power",
+      "battery",
+      "ev",
+      "charge",
+      "electric",
+      "tech",
+      "solar"
+    ],
+    svg: "<rect x='3' y='8' width='16' height='8' rx='2'/><path d='M21 11 V13 M6 11 V13 M9 11 V13 M12 11 V13'/>"
+  },
+  {
+    key: "bitcoin",
+    keywords: [
+      "crypto",
+      "bitcoin",
+      "blockchain",
+      "coin",
+      "token",
+      "web3",
+      "currency",
+      "defi"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><path d='M9.5 7 H14 A2.3 2.3 0 0 1 14 11.6 H9.5 M9.5 11.6 H14.6 A2.4 2.4 0 0 1 14.6 16.4 H9.5 M9.5 7 V16.4 M11 5.2 V7 M13 5.2 V7 M11 16.4 V18.2 M13 16.4 V18.2'/>"
+  },
+  {
+    key: "package",
+    keywords: [
+      "delivery",
+      "package",
+      "box",
+      "shipping",
+      "logistics",
+      "parcel",
+      "fulfilment",
+      "warehouse"
+    ],
+    svg: "<path d='M12 3 L20.5 7.5 V16.5 L12 21 L3.5 16.5 V7.5 Z'/><path d='M3.5 7.5 L12 12 L20.5 7.5 M12 12 V21 M7.75 5.25 L16.25 9.75'/>"
+  },
+  {
+    key: "ship",
+    keywords: [
+      "ship",
+      "boat",
+      "marine",
+      "cargo",
+      "shipping",
+      "sea",
+      "nautical",
+      "freight"
+    ],
+    svg: "<path d='M3.5 14 H20.5 L18 19.5 H6 Z'/><path d='M12 3 V14 M12 6.5 L17.5 9 M12 6.5 L6.5 9 M4 12 V9 H7'/>"
+  },
+  {
+    key: "pizza",
+    keywords: [
+      "pizza",
+      "food",
+      "restaurant",
+      "italian",
+      "slice",
+      "kitchen",
+      "dining",
+      "fastfood"
+    ],
+    svg: "<path d='M12 3 L20.5 19 A18 18 0 0 1 3.5 19 Z'/><circle cx='10' cy='11.5' r='1'/><circle cx='14' cy='13' r='1'/><circle cx='12' cy='16' r='1'/>"
+  },
+  {
+    key: "chef-hat",
+    keywords: [
+      "chef",
+      "cooking",
+      "restaurant",
+      "kitchen",
+      "food",
+      "culinary",
+      "catering",
+      "bakery"
+    ],
+    svg: "<path d='M7 18 V14 H17 V18 Z'/><path d='M7 15.5 H17'/><path d='M8 14 A3 3 0 0 1 7.8 8.6 A3 3 0 0 1 11 6.4 A3 3 0 0 1 16 8.6 A3 3 0 0 1 16 14'/>"
+  },
+  {
+    key: "pill",
+    keywords: [
+      "pharmacy",
+      "medicine",
+      "health",
+      "pill",
+      "capsule",
+      "drug",
+      "medical",
+      "wellness"
+    ],
+    svg: "<rect x='3.5' y='9' width='17' height='6' rx='3'/><path d='M12 9 V15'/>"
+  },
+  {
+    key: "stethoscope",
+    keywords: [
+      "health",
+      "doctor",
+      "medical",
+      "clinic",
+      "stethoscope",
+      "care",
+      "hospital",
+      "checkup"
+    ],
+    svg: "<path d='M6 4 V8.5 A4 4 0 0 0 14 8.5 V4'/><path d='M10 12.4 V14 A4.5 4.5 0 0 0 19 14 V13'/><circle cx='19' cy='11' r='2'/>"
+  },
+  {
+    key: "dna",
+    keywords: [
+      "dna",
+      "biotech",
+      "science",
+      "genetics",
+      "research",
+      "health",
+      "lab",
+      "bio"
+    ],
+    svg: "<path d='M8 3 Q12 6 8 9 Q4 12 8 15 Q12 18 8 21'/><path d='M16 3 Q12 6 16 9 Q20 12 16 15 Q12 18 16 21'/><path d='M8.6 5 H15.4 M8 12 H16 M8.6 19 H15.4'/>"
+  },
+  {
+    key: "robot",
+    keywords: [
+      "robot",
+      "ai",
+      "automation",
+      "bot",
+      "robotics",
+      "tech",
+      "machine",
+      "assistant"
+    ],
+    svg: "<rect x='5' y='8' width='14' height='11' rx='2.5'/><circle cx='9.5' cy='13' r='1.3'/><circle cx='14.5' cy='13' r='1.3'/><path d='M9.5 16 H14.5'/><circle cx='12' cy='4' r='1.4'/><path d='M12 5.4 V8 M5 12 H3 M19 12 H21'/>"
+  },
+  {
+    key: "database",
+    keywords: [
+      "database",
+      "data",
+      "server",
+      "storage",
+      "cloud",
+      "backend",
+      "hosting",
+      "sql"
+    ],
+    svg: "<ellipse cx='12' cy='6' rx='7' ry='3'/><path d='M5 6 V12 A7 3 0 0 0 19 12 V6'/><path d='M5 12 V18 A7 3 0 0 0 19 18 V12'/>"
+  },
+  {
+    key: "atom",
+    keywords: [
+      "science",
+      "atom",
+      "physics",
+      "research",
+      "lab",
+      "nuclear",
+      "chemistry",
+      "education"
+    ],
+    svg: "<circle cx='12' cy='12' r='1.8'/><ellipse cx='12' cy='12' rx='9' ry='3.8'/><ellipse cx='12' cy='12' rx='9' ry='3.8' transform='rotate(60 12 12)'/><ellipse cx='12' cy='12' rx='9' ry='3.8' transform='rotate(120 12 12)'/>"
+  },
+  {
+    key: "hammer",
+    keywords: [
+      "construction",
+      "hammer",
+      "build",
+      "tools",
+      "repair",
+      "carpentry",
+      "diy",
+      "hardware"
+    ],
+    svg: "<path d='M13.5 3 L21 10.5 L18 13.5 L10.5 6 Z'/><path d='M12 7.5 L4 15.5 L6.5 18 L14.5 10'/>"
+  },
+  {
+    key: "ruler",
+    keywords: [
+      "design",
+      "measure",
+      "ruler",
+      "architecture",
+      "construction",
+      "scale",
+      "drafting",
+      "precision"
+    ],
+    svg: "<rect x='4' y='9' width='16' height='6' rx='1'/><path d='M8 9 V12 M12 9 V12.5 M16 9 V12'/>"
+  },
+  {
+    key: "gavel",
+    keywords: [
+      "legal",
+      "law",
+      "gavel",
+      "court",
+      "justice",
+      "attorney",
+      "lawyer",
+      "judge"
+    ],
+    svg: "<rect x='12.5' y='2.5' width='6' height='4' rx='1' transform='rotate(45 15.5 4.5)'/><path d='M13 7 L6.5 13.5 L8.5 15.5 L15 9'/><path d='M4 20 H12 M8 15.8 V20'/>"
+  },
+  {
+    key: "soccer",
+    keywords: [
+      "sports",
+      "soccer",
+      "football",
+      "ball",
+      "game",
+      "team",
+      "athletic",
+      "league"
+    ],
+    svg: "<circle cx='12' cy='12' r='9'/><path d='M12 7.5 L15.5 10 L14 14 H10 L8.5 10 Z'/><path d='M12 3 V7.5 M15.5 10 L19.7 8.7 M14 14 L16.5 17.5 M10 14 L7.5 17.5 M8.5 10 L4.3 8.7'/>"
+  },
+  {
+    key: "medal",
+    keywords: [
+      "award",
+      "medal",
+      "winner",
+      "achievement",
+      "prize",
+      "champion",
+      "reward",
+      "honor"
+    ],
+    svg: "<circle cx='12' cy='15' r='5.5'/><path d='M9 10.3 L7 3 H10 M15 10.3 L17 3 H14 M10 3 H14'/><path d='M12 12.8 L12.7 14.3 L14.4 14.5 L13.2 15.7 L13.5 17.4 L12 16.6 L10.5 17.4 L10.8 15.7 L9.6 14.5 L11.3 14.3 Z'/>"
+  },
+  {
+    key: "bike",
+    keywords: [
+      "bike",
+      "bicycle",
+      "cycling",
+      "sport",
+      "eco",
+      "transport",
+      "fitness",
+      "ride"
+    ],
+    svg: "<circle cx='6' cy='16.5' r='3.8'/><circle cx='18' cy='16.5' r='3.8'/><path d='M6 16.5 L10 8.5 H13.5 M10 8.5 L15 16.5 M15 16.5 L16.5 10.5 H18.5 M9 8.5 H11.5'/>"
+  },
+  {
+    key: "seedling",
+    keywords: [
+      "agriculture",
+      "seedling",
+      "sprout",
+      "grow",
+      "farm",
+      "nature",
+      "eco",
+      "organic"
+    ],
+    svg: "<path d='M12 20.5 V11'/><path d='M12 13 C12 9 15 7 19 7 C19 11 16 13 12 13 Z'/><path d='M12 15.5 C12 12.5 9 10.5 5 10.5 C5 13.5 8 15.5 12 15.5 Z'/>"
+  },
+  {
+    key: "ring",
+    keywords: [
+      "jewelry",
+      "ring",
+      "diamond",
+      "luxury",
+      "wedding",
+      "gem",
+      "engagement",
+      "precious"
+    ],
+    svg: "<circle cx='12' cy='16' r='5'/><path d='M9 10.5 H15 L12 4 Z'/><path d='M9 10.5 L12 7 L15 10.5 M12 4 V7'/>"
+  },
+  {
+    key: "handbag",
+    keywords: [
+      "fashion",
+      "handbag",
+      "bag",
+      "shopping",
+      "boutique",
+      "accessory",
+      "retail",
+      "style"
+    ],
+    svg: "<path d='M5 8 H19 L20 20 H4 Z'/><path d='M8.5 8 V6 A3.5 3.5 0 0 1 15.5 6 V8'/>"
+  },
+  {
+    key: "suitcase",
+    keywords: [
+      "travel",
+      "suitcase",
+      "luggage",
+      "trip",
+      "business",
+      "journey",
+      "vacation",
+      "tourism"
+    ],
+    svg: "<rect x='3.5' y='8' width='17' height='12' rx='2'/><path d='M8.5 8 V6 A2 2 0 0 1 10.5 4 H13.5 A2 2 0 0 1 15.5 6 V8 M12 8 V20'/>"
+  },
+  {
+    key: "ticket",
+    keywords: [
+      "ticket",
+      "event",
+      "cinema",
+      "booking",
+      "pass",
+      "entertainment",
+      "admission",
+      "concert"
+    ],
+    svg: "<path d='M4 7 H20 V10 A2 2 0 0 0 20 14 V17 H4 V14 A2 2 0 0 0 4 10 Z'/><path d='M13 7.5 V16.5'/>"
+  },
+  {
+    key: "pencil",
+    keywords: [
+      "education",
+      "pencil",
+      "write",
+      "edit",
+      "design",
+      "draw",
+      "create",
+      "stationery"
+    ],
+    svg: "<path d='M4 20 L5.2 16 L16 5.2 L18.8 8 L8 18.8 Z'/><path d='M14 7.2 L16.8 10'/>"
+  },
+  {
+    key: "speaker",
+    keywords: [
+      "audio",
+      "speaker",
+      "sound",
+      "music",
+      "hifi",
+      "podcast",
+      "bass",
+      "stereo"
+    ],
+    svg: "<rect x='6' y='3' width='12' height='18' rx='2.5'/><circle cx='12' cy='15' r='3.5'/><circle cx='12' cy='7' r='1.3'/>"
+  },
+  {
+    key: "sofa",
+    keywords: [
+      "furniture",
+      "sofa",
+      "couch",
+      "home",
+      "interior",
+      "decor",
+      "comfort",
+      "living"
+    ],
+    svg: "<path d='M5 11 V9 A2 2 0 0 1 7 7 H17 A2 2 0 0 1 19 9 V11'/><path d='M5 11 A2 2 0 0 0 3 13 A2 2 0 0 1 5 15 V17 H19 V15 A2 2 0 0 1 21 13 A2 2 0 0 0 19 11'/><path d='M6.5 17 V19 M17.5 17 V19'/>"
+  }
+];
+
+// src/data/moods.json
+var moods_default = [
+  { id: "techy", name: "Techy", keywords: ["tech", "software", "ai", "app", "saas", "digital", "cyber", "dev", "platform", "data", "cloud", "startup"], paletteMood: ["tech", "future", "bold", "trust"], fontMood: ["tech", "modern", "startup"], shapes: ["hexagon", "squircle", "rounded"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "abstract", "monogram"] },
+  { id: "minimal", name: "Minimal", keywords: ["minimal", "simple", "clean", "modern", "mono", "essential"], paletteMood: ["minimal", "mono", "clean"], fontMood: ["minimal", "modern", "clean"], shapes: ["circle", "rounded", "squircle"], layouts: ["icon-left", "wordmark-only"], engines: ["monogram", "wordmark", "lettermark"] },
+  { id: "luxe", name: "Luxe", keywords: ["luxury", "premium", "elegant", "gold", "boutique", "exclusive", "high-end", "couture"], paletteMood: ["luxe", "premium", "elegant", "heritage"], fontMood: ["luxe", "elegant", "editorial"], shapes: ["seal", "circle", "diamond"], layouts: ["icon-top", "emblem"], engines: ["emblem", "monogram", "wordmark"] },
+  { id: "playful", name: "Playful", keywords: ["playful", "fun", "kids", "friendly", "colorful", "bright", "toy", "game"], paletteMood: ["playful", "friendly", "bold"], fontMood: ["playful", "friendly", "startup"], shapes: ["squircle", "blob", "rounded"], layouts: ["icon-top", "icon-left"], engines: ["wordmark", "monogram", "abstract"] },
+  { id: "eco", name: "Eco", keywords: ["eco", "green", "organic", "nature", "sustainable", "natural", "plant", "bio", "earth"], paletteMood: ["eco", "organic", "calm", "earthy"], fontMood: ["organic", "craft", "clean"], shapes: ["circle", "blob", "seal"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "abstract", "emblem"] },
+  { id: "bold", name: "Bold", keywords: ["bold", "strong", "sport", "power", "dynamic", "energy", "fitness", "gym"], paletteMood: ["bold", "energy", "sport", "industrial"], fontMood: ["bold", "industrial", "sport"], shapes: ["shield", "hexagon", "rounded"], layouts: ["icon-left", "stacked"], engines: ["wordmark", "monogram", "emblem"] },
+  { id: "food", name: "Food", keywords: ["food", "restaurant", "cafe", "kitchen", "bakery", "dining", "coffee", "eat", "meal"], paletteMood: ["warm", "food", "energy", "friendly"], fontMood: ["friendly", "craft", "playful"], shapes: ["circle", "seal", "squircle"], layouts: ["icon-top", "emblem"], engines: ["emblem", "wordmark", "monogram"] },
+  { id: "medical", name: "Medical", keywords: ["medical", "health", "clinic", "care", "wellness", "pharma", "hospital", "therapy"], paletteMood: ["medical", "clean", "calm", "trust"], fontMood: ["clean", "medical", "modern"], shapes: ["circle", "shield", "rounded"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "monogram", "abstract"] },
+  { id: "finance", name: "Finance", keywords: ["finance", "bank", "invest", "fintech", "money", "trade", "capital", "wealth"], paletteMood: ["finance", "trust", "corporate", "luxe"], fontMood: ["corporate", "modern", "tech"], shapes: ["shield", "hexagon", "rounded"], layouts: ["icon-left", "wordmark-only"], engines: ["monogram", "wordmark", "abstract"] },
+  { id: "creative", name: "Creative", keywords: ["creative", "art", "studio", "design", "agency", "media", "brand", "photography"], paletteMood: ["creative", "bold", "elegant"], fontMood: ["creative", "editorial", "modern"], shapes: ["squircle", "blob", "circle"], layouts: ["icon-top", "icon-left"], engines: ["abstract", "wordmark", "monogram"] },
+  { id: "heritage", name: "Heritage", keywords: ["heritage", "classic", "traditional", "craft", "artisan", "vintage", "estate", "co"], paletteMood: ["heritage", "warm", "earthy", "luxe"], fontMood: ["heritage", "craft", "elegant"], shapes: ["seal", "circle", "shield"], layouts: ["emblem", "icon-top"], engines: ["emblem", "monogram", "wordmark"] },
+  { id: "modern", name: "Modern", keywords: ["modern", "business", "company", "professional", "corporate", "service", "solutions"], paletteMood: ["tech", "corporate", "modern", "trust"], fontMood: ["modern", "clean", "startup"], shapes: ["rounded", "squircle", "circle"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "monogram", "abstract"] },
+  { id: "education", name: "Education", keywords: ["education", "school", "university", "academy", "learn", "course", "student", "tutoring", "training", "elearning"], paletteMood: ["clean", "trust", "friendly", "calm"], fontMood: ["education", "clean", "friendly"], shapes: ["rounded", "circle", "shield"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "monogram", "emblem"] },
+  { id: "legal", name: "Legal", keywords: ["legal", "law", "attorney", "court", "justice", "compliance", "lawyer", "advocate", "firm", "notary"], paletteMood: ["corporate", "trust", "luxe", "heritage"], fontMood: ["legal", "corporate", "elegant", "editorial"], shapes: ["shield", "seal", "circle"], layouts: ["icon-left", "emblem"], engines: ["emblem", "monogram", "wordmark"] },
+  { id: "realestate", name: "Real Estate", keywords: ["realestate", "property", "estate", "housing", "rent", "homes", "realty", "broker", "apartments", "land"], paletteMood: ["luxe", "trust", "calm", "corporate"], fontMood: ["elegant", "modern", "corporate"], shapes: ["rounded", "hexagon", "shield"], layouts: ["icon-left", "icon-top"], engines: ["wordmark", "monogram", "abstract"] },
+  { id: "kids", name: "Kids", keywords: ["kids", "children", "toy", "daycare", "baby", "nursery", "preschool", "playgroup", "cartoon"], paletteMood: ["playful", "friendly", "warm", "beauty"], fontMood: ["kids", "playful", "friendly"], shapes: ["blob", "squircle", "rounded"], layouts: ["icon-top", "icon-left"], engines: ["wordmark", "monogram", "abstract"] }
+];
+
+// src/data/keywords.json
+var keywords_default = {
+  colorWords: {
+    blue: "midnight-azure",
+    azure: "midnight-azure",
+    navy: "deep-indigo",
+    purple: "electric-violet",
+    violet: "electric-violet",
+    indigo: "deep-indigo",
+    orange: "sunset-flame",
+    amber: "amber-glow",
+    sunset: "sunset-flame",
+    green: "forest-verdant",
+    mint: "mint-clean",
+    emerald: "emerald-lux",
+    gold: "royal-gold",
+    golden: "royal-gold",
+    pink: "rose-blush",
+    rose: "rose-blush",
+    coral: "coral-crush",
+    teal: "ocean-teal",
+    cyan: "aqua-marine",
+    aqua: "aqua-marine",
+    black: "ink-noir",
+    mono: "slate-mono",
+    grey: "slate-mono",
+    gray: "slate-mono",
+    monochrome: "ink-noir",
+    red: "crimson-bold",
+    crimson: "crimson-bold",
+    wine: "berry-wine",
+    maroon: "berry-wine",
+    burgundy: "berry-wine",
+    sky: "sky-fresh",
+    clay: "terra-clay",
+    brown: "terra-clay",
+    earth: "terra-clay",
+    lime: "cyber-lime",
+    steel: "steel-blue"
+  },
+  vibeWords: {
+    fast: "bold",
+    quick: "bold",
+    speed: "bold",
+    power: "bold",
+    strong: "bold",
+    calm: "minimal",
+    quiet: "minimal",
+    simple: "minimal",
+    clean: "minimal",
+    fun: "playful",
+    friendly: "playful",
+    happy: "playful",
+    bright: "playful",
+    premium: "luxe",
+    luxury: "luxe",
+    elegant: "luxe",
+    exclusive: "luxe",
+    royal: "luxe",
+    smart: "techy",
+    digital: "techy",
+    future: "techy",
+    innovative: "techy",
+    natural: "eco",
+    fresh: "eco",
+    pure: "eco",
+    sustainable: "eco",
+    trust: "finance",
+    secure: "finance",
+    reliable: "finance",
+    professional: "modern"
+  }
+};
+
+// src/data.ts
+var PALETTES = palettes_default;
+var FONTS = fonts_default;
+var ICONS = icons_default;
+var MOODS = moods_default;
+var KEYWORDS = keywords_default;
+var paletteById = (id) => PALETTES.find((p) => p.id === id);
+var fontById = (id) => FONTS.find((f) => f.id === id);
+var iconByKey = (key) => ICONS.find((i) => i.key === key);
+var moodById = (id) => MOODS.find((m) => m.id === id);
+
+// src/brief.ts
+var STOP = new Set(
+  "the a an and or for of to with we our is are your you it this that in on at by as be brand company business co inc ltd studio group solutions services".split(
+    /\s+/
+  )
+);
+function tokenize(brief) {
+  const raw = [];
+  if (Array.isArray(brief.keywords)) raw.push(...brief.keywords);
+  else if (typeof brief.keywords === "string") raw.push(...brief.keywords.split(/[,\s]+/));
+  if (brief.brief) raw.push(...brief.brief.split(/[^\p{L}\p{N}]+/u));
+  if (brief.industry) raw.push(brief.industry);
+  if (brief.style) raw.push(brief.style);
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const t of raw) {
+    const w = t.trim().toLowerCase();
+    if (w.length < 2 || STOP.has(w) || seen.has(w)) continue;
+    seen.add(w);
+    out.push(w);
+  }
+  return out;
+}
+function overlap(a, b) {
+  const set = new Set(b);
+  let c = 0;
+  for (const x of a) if (set.has(x)) c++;
+  return c;
+}
+function chooseMood(tokens, rng, forced) {
+  if (forced) {
+    const m = moodById(forced.toLowerCase()) || MOODS.find((x) => x.keywords.includes(forced.toLowerCase()));
+    if (m) return m;
+  }
+  const scored = MOODS.map((m) => {
+    let score = overlap(tokens, m.keywords) * 3;
+    for (const t of tokens) if (KEYWORDS.vibeWords[t] === m.id) score += 2;
+    return { m, score };
+  });
+  const max = Math.max(...scored.map((s) => s.score));
+  const top = scored.filter((s) => s.score === max && max > 0).map((s) => s.m);
+  if (top.length) return rng.pick(top);
+  return moodById("modern");
+}
+function byMood(items, tags) {
+  const scored = items.map((i) => ({ i, s: overlap(i.mood, tags) }));
+  const max = Math.max(0, ...scored.map((x) => x.s));
+  if (max === 0) return items;
+  return scored.filter((x) => x.s === max).map((x) => x.i);
+}
+function choosePalette(tokens, mood, rng, forced) {
+  if (forced) {
+    const p = paletteById(forced);
+    if (p) return p;
+  }
+  for (const t of tokens) {
+    const id = KEYWORDS.colorWords[t];
+    if (id) {
+      const p = paletteById(id);
+      if (p) return p;
+    }
+  }
+  return rng.pick(byMood(PALETTES, mood.paletteMood));
+}
+function chooseFont(mood, rng, forced) {
+  if (forced) {
+    const f = fontById(forced);
+    if (f) return f;
+  }
+  return rng.pick(byMood(FONTS, mood.fontMood));
+}
+function chooseIcon(tokens, rng, forced) {
+  if (forced) {
+    const i = iconByKey(forced);
+    if (i) return i;
+  }
+  const scored = ICONS.map((icon) => ({ icon, score: overlap(tokens, icon.keywords) }));
+  const max = Math.max(0, ...scored.map((s) => s.score));
+  if (max === 0) return void 0;
+  return rng.pick(scored.filter((s) => s.score === max).map((s) => s.icon));
+}
+
+// src/rng.ts
+function hashString(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function makeRng(seed) {
+  let s = seed >>> 0 || 1;
+  const next = () => {
+    s |= 0;
+    s = s + 1831565813 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+  const int = (min, max) => min + Math.floor(next() * (max - min + 1));
+  const pick = (arr) => arr[Math.floor(next() * arr.length)] ?? arr[0];
+  const chance = (p) => next() < p;
+  const shuffle = (arr) => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  return { next, int, pick, chance, shuffle };
+}
+function resolveSeed(seed, fallback) {
+  if (typeof seed === "number") return seed >>> 0;
+  if (typeof seed === "string" && seed.length) return hashString(seed);
+  return hashString(fallback);
+}
+
+// src/text.ts
+var ADVANCE = {
+  " ": 0.3,
+  i: 0.29,
+  j: 0.29,
+  l: 0.29,
+  I: 0.34,
+  ".": 0.3,
+  ",": 0.3,
+  ":": 0.3,
+  ";": 0.3,
+  "'": 0.24,
+  "!": 0.32,
+  "|": 0.26,
+  "(": 0.36,
+  ")": 0.36,
+  "[": 0.36,
+  "]": 0.36,
+  "{": 0.36,
+  "}": 0.36,
+  "-": 0.4,
+  "/": 0.4,
+  f: 0.38,
+  t: 0.4,
+  r: 0.44,
+  J: 0.5,
+  m: 0.92,
+  w: 0.86,
+  M: 0.98,
+  W: 0.98,
+  "@": 1,
+  "%": 0.95
+};
+function estimateTextWidth(text, fontSize, tracking = 0) {
+  let em = 0;
+  for (const ch of text) {
+    const a = ADVANCE[ch];
+    if (a !== void 0) em += a;
+    else if (ch >= "A" && ch <= "Z") em += 0.72;
+    else if (ch >= "0" && ch <= "9") em += 0.58;
+    else em += 0.55;
+  }
+  return em * fontSize * 1.04 + Math.max(0, text.length - 1) * tracking;
+}
+function initials(name, max = 2) {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "\u2022";
+  if (words.length === 1) {
+    const w = words[0];
+    return (w.length <= max ? w : w.slice(0, max)).toUpperCase();
+  }
+  return words.slice(0, max).map((w) => w[0]).join("").toUpperCase();
+}
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function firstLetter(name) {
+  const m = name.match(/\p{L}/u);
+  return (m ? m[0] : "\u2022").toUpperCase();
+}
+
+// src/shapes.ts
+function linearGradient(id, from, to, angle = 60) {
+  const a = angle * Math.PI / 180;
+  const x2 = (0.5 + Math.cos(a) / 2).toFixed(3);
+  const y2 = (0.5 + Math.sin(a) / 2).toFixed(3);
+  const x1 = (0.5 - Math.cos(a) / 2).toFixed(3);
+  const y1 = (0.5 - Math.sin(a) / 2).toFixed(3);
+  return `<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>`;
+}
+var n = (v) => Math.round(v * 100) / 100;
+function shapeEl(kind, size, fill, stroke, strokeW = 0) {
+  const c = size / 2;
+  const pad = size * 0.06;
+  const r = c - pad;
+  const attrs = `fill="${fill}"${""}`;
+  switch (kind) {
+    case "none":
+      return "";
+    case "circle":
+      return `<circle cx="${n(c)}" cy="${n(c)}" r="${n(r)}" ${attrs}/>`;
+    case "rounded":
+      return `<rect x="${n(pad)}" y="${n(pad)}" width="${n(size - pad * 2)}" height="${n(size - pad * 2)}" rx="${n(size * 0.16)}" ${attrs}/>`;
+    case "squircle":
+      return `<rect x="${n(pad)}" y="${n(pad)}" width="${n(size - pad * 2)}" height="${n(size - pad * 2)}" rx="${n(size * 0.3)}" ${attrs}/>`;
+    case "diamond": {
+      const pts = [
+        [c, c - r],
+        [c + r, c],
+        [c, c + r],
+        [c - r, c]
+      ].map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
+      return `<polygon points="${pts}" rx="8" ${attrs}/>`;
+    }
+    case "hexagon": {
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 180 * (60 * i - 90);
+        pts.push(`${n(c + r * Math.cos(a))},${n(c + r * Math.sin(a))}`);
+      }
+      return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
+    }
+    case "shield": {
+      const d = `M ${n(c)} ${n(c - r)} L ${n(c + r * 0.82)} ${n(c - r * 0.55)} L ${n(c + r * 0.82)} ${n(c + r * 0.1)} C ${n(c + r * 0.82)} ${n(c + r * 0.6)} ${n(c + r * 0.45)} ${n(c + r * 0.9)} ${n(c)} ${n(c + r)} C ${n(c - r * 0.45)} ${n(c + r * 0.9)} ${n(c - r * 0.82)} ${n(c + r * 0.6)} ${n(c - r * 0.82)} ${n(c + r * 0.1)} L ${n(c - r * 0.82)} ${n(c - r * 0.55)} Z`;
+      return `<path d="${d}" ${attrs}/>`;
+    }
+    case "seal": {
+      const teeth = 24;
+      const inner = r * 0.9;
+      let d = "";
+      const steps = teeth * 6;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps * Math.PI * 2;
+        const rad = inner + (r - inner) * (0.5 + 0.5 * Math.cos(teeth * t));
+        const x = c + rad * Math.cos(t - Math.PI / 2);
+        const y = c + rad * Math.sin(t - Math.PI / 2);
+        d += `${i === 0 ? "M" : "L"} ${n(x)} ${n(y)} `;
+      }
+      return `<path d="${d}Z" ${attrs}/>`;
+    }
+    case "blob": {
+      const k = size / 100;
+      const p = (x, y) => `${n(x * k)} ${n(y * k)}`;
+      const d = `M ${p(50, 8)} C ${p(74, 8)} ${p(92, 24)} ${p(92, 48)} C ${p(92, 72)} ${p(78, 92)} ${p(52, 92)} C ${p(28, 92)} ${p(8, 78)} ${p(8, 52)} C ${p(8, 28)} ${p(26, 8)} ${p(50, 8)} Z`;
+      return `<path d="${d}" ${attrs}/>`;
+    }
+    default:
+      return `<circle cx="${n(c)}" cy="${n(c)}" r="${n(r)}" ${attrs}/>`;
+  }
+}
+function iconEl(icon, box, cx, cy, color, strokeW = 2) {
+  const sc = box / 24;
+  const tx = cx - box / 2;
+  const ty = cy - box / 2;
+  return `<g transform="translate(${n(tx)} ${n(ty)}) scale(${n(sc)})" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round">${icon.svg}</g>`;
+}
+
+// src/engines.ts
+var nn = (v) => Math.round(v * 100) / 100;
+var inkFor = (spec) => spec.background === "transparent" ? spec.palette.primary : spec.palette.on;
+function monogramMark(spec) {
+  const s = spec.size;
+  const gid = spec.uid("m");
+  const defs = linearGradient(gid, spec.palette.from, spec.palette.to, spec.rng.int(30, 120));
+  const shape = spec.shape === "none" ? "squircle" : spec.shape;
+  const fs = spec.initials.length >= 2 ? s * 0.42 : s * 0.54;
+  const body = shapeEl(shape, s, `url(#${gid})`) + `<text x="${nn(s / 2)}" y="${nn(s / 2 + fs * 0.02)}" font-family="${spec.font.stack}" font-weight="${spec.font.weight}" font-size="${nn(fs)}" fill="${spec.palette.on}" text-anchor="middle" dominant-baseline="central">${esc(spec.initials)}</text>`;
+  return { svg: body, size: s, defs };
+}
+function lettermarkMark(spec) {
+  const s = spec.size;
+  const gid = spec.uid("l");
+  const defs = linearGradient(gid, spec.palette.from, spec.palette.to, spec.rng.int(20, 120));
+  const enclosed = spec.shape !== "none" && spec.rng.chance(0.4);
+  const fs = s * 0.86;
+  let body = "";
+  let fill = `url(#${gid})`;
+  if (enclosed) {
+    body += shapeEl(spec.shape, s, `url(#${gid})`);
+    fill = spec.palette.on;
+  }
+  body += `<text x="${nn(s / 2)}" y="${nn(s / 2 + fs * 0.03)}" font-family="${spec.font.stack}" font-weight="${spec.font.weight}" font-size="${nn(fs)}" fill="${fill}" text-anchor="middle" dominant-baseline="central">${esc(spec.letter)}</text>`;
+  return { svg: body, size: s, defs };
+}
+function iconMark(spec) {
+  const s = spec.size;
+  const gid = spec.uid("i");
+  const defs = linearGradient(gid, spec.palette.from, spec.palette.to, spec.rng.int(30, 120));
+  if (!spec.icon) return monogramMark(spec);
+  if (spec.shape === "none") {
+    const body2 = iconEl(spec.icon, s * 0.94, s / 2, s / 2, `url(#${gid})`, 2.1);
+    return { svg: body2, size: s, defs };
+  }
+  const body = shapeEl(spec.shape, s, `url(#${gid})`) + iconEl(spec.icon, s * 0.52, s / 2, s / 2, spec.palette.on, 2);
+  return { svg: body, size: s, defs };
+}
+function abstractMark(spec) {
+  const s = spec.size;
+  const c = s / 2;
+  const gid = spec.uid("a");
+  const defs = linearGradient(gid, spec.palette.from, spec.palette.to, spec.rng.int(20, 140));
+  const g = `url(#${gid})`;
+  const styles = ["orbit", "venn", "arcs", "burst", "waves", "grid"];
+  const style = spec.rng.pick(styles);
+  let body = "";
+  if (style === "orbit") {
+    const R = s * 0.34;
+    body += `<circle cx="${nn(c)}" cy="${nn(c)}" r="${nn(R)}" fill="none" stroke="${g}" stroke-width="${nn(s * 0.035)}"/>`;
+    body += `<circle cx="${nn(c)}" cy="${nn(c)}" r="${nn(s * 0.1)}" fill="${g}"/>`;
+    const base = spec.rng.int(0, 360);
+    for (let k = 0; k < 3; k++) {
+      const a = (base + k * 120) * Math.PI / 180;
+      const x = c + R * Math.cos(a);
+      const y = c + R * Math.sin(a);
+      body += `<circle cx="${nn(x)}" cy="${nn(y)}" r="${nn(s * 0.06)}" fill="${spec.palette.accent}"/>`;
+      body += `<line x1="${nn(c)}" y1="${nn(c)}" x2="${nn(x)}" y2="${nn(y)}" stroke="${g}" stroke-width="${nn(s * 0.02)}" opacity="0.5"/>`;
+    }
+  } else if (style === "venn") {
+    const r = s * 0.24;
+    const off = s * 0.14;
+    const centers = [
+      [c - off, c - off * 0.4],
+      [c + off, c - off * 0.4],
+      [c, c + off]
+    ];
+    centers.forEach((p, i) => {
+      body += `<circle cx="${nn(p[0])}" cy="${nn(p[1])}" r="${nn(r)}" fill="${i === 0 ? spec.palette.from : i === 1 ? spec.palette.to : spec.palette.accent}" opacity="0.75"/>`;
+    });
+  } else if (style === "arcs") {
+    for (let i = 0; i < 3; i++) {
+      const R = s * (0.16 + i * 0.11);
+      const a0 = spec.rng.int(0, 180) * Math.PI / 180;
+      const a1 = a0 + Math.PI * 1.3;
+      const x0 = c + R * Math.cos(a0);
+      const y0 = c + R * Math.sin(a0);
+      const x1 = c + R * Math.cos(a1);
+      const y1 = c + R * Math.sin(a1);
+      body += `<path d="M ${nn(x0)} ${nn(y0)} A ${nn(R)} ${nn(R)} 0 1 1 ${nn(x1)} ${nn(y1)}" fill="none" stroke="${g}" stroke-width="${nn(s * 0.05)}" stroke-linecap="round"/>`;
+    }
+  } else if (style === "burst") {
+    const spokes = spec.rng.int(6, 10);
+    const base = spec.rng.int(0, 360);
+    for (let k = 0; k < spokes; k++) {
+      const a = (base + 360 / spokes * k) * Math.PI / 180;
+      const r0 = s * 0.12;
+      const r1 = s * 0.4;
+      body += `<line x1="${nn(c + r0 * Math.cos(a))}" y1="${nn(c + r0 * Math.sin(a))}" x2="${nn(c + r1 * Math.cos(a))}" y2="${nn(c + r1 * Math.sin(a))}" stroke="${g}" stroke-width="${nn(s * 0.035)}" stroke-linecap="round"/>`;
+    }
+    body += `<circle cx="${nn(c)}" cy="${nn(c)}" r="${nn(s * 0.09)}" fill="${spec.palette.accent}"/>`;
+  } else if (style === "waves") {
+    for (let i = 0; i < 3; i++) {
+      const y = c - s * 0.14 + i * s * 0.14;
+      const amp = s * 0.06;
+      const d = `M ${nn(s * 0.14)} ${nn(y)} C ${nn(s * 0.32)} ${nn(y - amp)} ${nn(s * 0.42)} ${nn(y + amp)} ${nn(s * 0.5)} ${nn(y)} C ${nn(s * 0.58)} ${nn(y - amp)} ${nn(s * 0.68)} ${nn(y + amp)} ${nn(s * 0.86)} ${nn(y)}`;
+      body += `<path d="${d}" fill="none" stroke="${g}" stroke-width="${nn(s * 0.045)}" stroke-linecap="round" opacity="${nn(1 - i * 0.22)}"/>`;
+    }
+  } else {
+    const n2 = 3;
+    const gap = s * 0.2;
+    const start = c - gap;
+    for (let r = 0; r < n2; r++) {
+      for (let col = 0; col < n2; col++) {
+        const x = start + col * gap;
+        const y = start + r * gap;
+        const rad = s * 0.055 * (1 + (r + col) % 2 * 0.4);
+        body += `<circle cx="${nn(x)}" cy="${nn(y)}" r="${nn(rad)}" fill="${(r + col) % 2 ? spec.palette.accent : g}"/>`;
+      }
+    }
+  }
+  return { svg: body, size: s, defs };
+}
+function emblemLogo(spec) {
+  const s = spec.size;
+  const c = s / 2;
+  const gid = spec.uid("e");
+  const defs0 = linearGradient(gid, spec.palette.from, spec.palette.to, spec.rng.int(30, 120));
+  const g = `url(#${gid})`;
+  const ink = inkFor(spec);
+  const R = s * 0.46;
+  const arcId = spec.uid("arc");
+  const ar = s * 0.34;
+  const arcPath = `M ${nn(c - ar)} ${nn(c + ar * 0.35)} A ${nn(ar)} ${nn(ar)} 0 0 0 ${nn(c + ar)} ${nn(c + ar * 0.35)}`;
+  const defs = defs0 + `<path id="${arcId}" d="${arcPath}" fill="none"/>`;
+  let body = "";
+  body += `<circle cx="${nn(c)}" cy="${nn(c)}" r="${nn(R)}" fill="none" stroke="${g}" stroke-width="${nn(s * 0.03)}"/>`;
+  body += `<circle cx="${nn(c)}" cy="${nn(c)}" r="${nn(R - s * 0.05)}" fill="none" stroke="${ink}" stroke-width="${nn(s * 6e-3)}" opacity="0.6"/>`;
+  if (spec.icon) body += iconEl(spec.icon, s * 0.34, c, c - s * 0.09, g, 2);
+  else
+    body += `<text x="${nn(c)}" y="${nn(c - s * 0.05)}" font-family="${spec.font.stack}" font-weight="${spec.font.weight}" font-size="${nn(s * 0.32)}" fill="${g}" text-anchor="middle" dominant-baseline="central">${esc(spec.initials)}</text>`;
+  body += `<circle cx="${nn(c - s * 0.3)}" cy="${nn(c + s * 0.1)}" r="${nn(s * 0.014)}" fill="${ink}"/>`;
+  body += `<circle cx="${nn(c + s * 0.3)}" cy="${nn(c + s * 0.1)}" r="${nn(s * 0.014)}" fill="${ink}"/>`;
+  const fs = s * 0.088;
+  body += `<text font-family="${spec.font.stack}" font-weight="${spec.font.weight}" font-size="${nn(fs)}" fill="${ink}" letter-spacing="${nn(fs * 0.14)}"><textPath href="#${arcId}" startOffset="50%" text-anchor="middle">${esc(spec.name.toUpperCase())}</textPath></text>`;
+  return { svg: body, size: s, defs };
+}
+
+// src/render.ts
+var nn2 = (v) => Math.round(v * 100) / 100;
+function fontImport(font) {
+  const fam = font.display.replace(/ /g, "+");
+  return `<style>@import url('https://fonts.googleapis.com/css2?family=${fam}:wght@${font.weight}&amp;display=swap');</style>`;
+}
+function inkColor(spec) {
+  return spec.background === "transparent" ? spec.palette.primary : spec.palette.on;
+}
+function wordmarkEl(spec, x, y, fontSize, anchor, textLen) {
+  const isLuxe = spec.font.mood.includes("luxe") || spec.font.mood.includes("elegant");
+  const tracking = isLuxe ? fontSize * 0.04 : 0;
+  const ls = tracking ? ` letter-spacing="${nn2(tracking)}"` : "";
+  const tl = textLen ? ` textLength="${nn2(textLen)}" lengthAdjust="spacingAndGlyphs"` : "";
+  return `<text x="${nn2(x)}" y="${nn2(y)}" font-family="${spec.font.stack}" font-weight="${spec.font.weight}" font-size="${nn2(fontSize)}" fill="${inkColor(spec)}" text-anchor="${anchor}" dominant-baseline="middle"${ls}${tl}>${esc(spec.name)}</text>`;
+}
+function background(spec, w, h, defsId) {
+  if (spec.background === "transparent") return "";
+  if (spec.background === "solid") return `<rect width="${w}" height="${h}" fill="${spec.palette.bg}"/>`;
+  if (spec.background === "surface") return `<rect width="${w}" height="${h}" fill="${spec.palette.surface}"/>`;
+  return `<rect width="${w}" height="${h}" fill="url(#${defsId})"/>`;
+}
+function wrapSvg(spec, w, h, defs, body) {
+  const bgId = "bg";
+  const bgDefs = spec.background === "gradient" ? `<linearGradient id="${bgId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${spec.palette.from}"/><stop offset="1" stop-color="${spec.palette.to}"/></linearGradient>` : "";
+  const fontStyle = spec.embedFont ? fontImport(spec.font) : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${nn2(w)}" height="${nn2(h)}" viewBox="0 0 ${nn2(w)} ${nn2(h)}" role="img" aria-label="${esc(spec.name)} logo">` + fontStyle + `<defs>${bgDefs}${defs}</defs>` + background(spec, w, h, bgId) + body + `</svg>`;
+}
+function compose(spec, mark) {
+  const pad = Math.round(spec.size * 0.12);
+  const defs = mark.defs ?? "";
+  if (spec.layout === "mark-only" || spec.layout === "emblem") {
+    const w2 = mark.size + pad * 2;
+    const body2 = `<g transform="translate(${pad} ${pad})">${mark.svg}</g>`;
+    return { svg: wrapSvg(spec, w2, w2, defs, body2), width: w2, height: w2 };
+  }
+  if (spec.layout === "wordmark-only") {
+    const fontSize2 = Math.round(spec.size * 0.4);
+    const tw2 = estimateTextWidth(spec.name, fontSize2, spec.font.mood.includes("luxe") ? fontSize2 * 0.04 : 0);
+    const w2 = Math.round(tw2 + pad * 2);
+    const h2 = Math.round(fontSize2 * 1.5);
+    const tick = `<rect x="${pad - Math.round(spec.size * 0.03)}" y="${Math.round(h2 / 2 - fontSize2 * 0.36)}" width="${Math.round(spec.size * 0.014)}" height="${Math.round(fontSize2 * 0.72)}" rx="2" fill="${spec.palette.primary}"/>`;
+    const body2 = tick + wordmarkEl(spec, pad, h2 / 2, fontSize2, "start", tw2);
+    return { svg: wrapSvg(spec, w2, h2, defs, body2), width: w2, height: h2 };
+  }
+  if (spec.layout === "icon-top" || spec.layout === "stacked") {
+    const markSize2 = spec.size;
+    const fontSize2 = Math.round(spec.size * (spec.layout === "stacked" ? 0.34 : 0.28));
+    const gap2 = Math.round(spec.size * 0.14);
+    const tw2 = estimateTextWidth(spec.name, fontSize2, spec.font.mood.includes("luxe") ? fontSize2 * 0.04 : 0);
+    const w2 = Math.round(Math.max(markSize2, tw2) + pad * 2);
+    const h2 = Math.round(markSize2 + gap2 + fontSize2 * 1.3 + pad);
+    const markX = (w2 - markSize2) / 2;
+    const body2 = `<g transform="translate(${nn2(markX)} ${pad})">${mark.svg}</g>` + wordmarkEl(spec, w2 / 2, pad + markSize2 + gap2 + fontSize2 * 0.5, fontSize2, "middle", tw2);
+    return { svg: wrapSvg(spec, w2, h2, defs, body2), width: w2, height: h2 };
+  }
+  const markSize = spec.size;
+  const fontSize = Math.round(spec.size * 0.4);
+  const gap = Math.round(spec.size * 0.16);
+  const tw = estimateTextWidth(spec.name, fontSize, spec.font.mood.includes("luxe") ? fontSize * 0.04 : 0);
+  const w = Math.round(markSize + gap + tw + pad * 2);
+  const h = Math.round(markSize + pad * 2);
+  const body = `<g transform="translate(${pad} ${pad})">${mark.svg}</g>` + wordmarkEl(spec, pad + markSize + gap, h / 2, fontSize, "start", tw);
+  return { svg: wrapSvg(spec, w, h, defs, body), width: w, height: h };
+}
+
+// src/generate.ts
+function chooseEngine(mood, rng, forced) {
+  if (forced) return forced;
+  return rng.pick(mood.engines);
+}
+function chooseLayout(mood, engine, rng, forced) {
+  if (forced) return forced;
+  if (engine === "emblem") return "emblem";
+  const opts = mood.layouts.filter((l) => l !== "emblem");
+  return opts.length ? rng.pick(opts) : "icon-left";
+}
+function markFor(engine, spec) {
+  switch (engine) {
+    case "monogram":
+      return monogramMark(spec);
+    case "lettermark":
+      return lettermarkMark(spec);
+    case "abstract":
+      return abstractMark(spec);
+    case "emblem":
+      return emblemLogo(spec);
+    case "wordmark":
+    default:
+      return iconMark(spec);
+  }
+}
+function generateLogo(brief) {
+  if (!brief.name || !brief.name.trim()) throw new Error("generateLogo: `name` is required.");
+  const seed = resolveSeed(brief.seed, brief.name + "|" + (typeof brief.keywords === "string" ? brief.keywords : (brief.keywords || []).join(",")));
+  const rng = makeRng(seed);
+  const tokens = tokenize(brief);
+  const mood = chooseMood(tokens, rng, brief.industry || brief.style);
+  const palette = choosePalette(tokens, mood, rng, brief.palette);
+  const font = chooseFont(mood, rng, brief.font);
+  const iconDef = chooseIcon(tokens, rng, brief.icon);
+  const engine = chooseEngine(mood, rng, brief.engine);
+  const shape = brief.shape ?? rng.pick(mood.shapes);
+  const layout = chooseLayout(mood, engine, rng, brief.layout);
+  let idc = 0;
+  const uid = (p = "g") => `${p}${seed.toString(36)}${idc++}`;
+  const spec = {
+    name: brief.name.trim(),
+    initials: initials(brief.name),
+    letter: firstLetter(brief.name),
+    palette,
+    font,
+    icon: iconDef,
+    shape,
+    layout,
+    size: brief.size ?? 480,
+    background: brief.background ?? "surface",
+    rng,
+    tokens,
+    embedFont: true,
+    uid
+  };
+  const mark = markFor(engine, spec);
+  const composed = compose(spec, mark);
+  const notes = [
+    `mood "${mood.name}"${tokens.length ? " from keywords" : " (default)"}`,
+    `palette ${palette.name}`,
+    `type ${font.display} / ${font.body}`,
+    iconDef ? `icon "${iconDef.key}"` : `no icon match \u2192 ${engine} mark`,
+    `engine ${engine}, layout ${layout}, shape ${shape}`
+  ];
+  const interpreted = {
+    keywords: tokens,
+    mood: mood.id,
+    iconKey: iconDef?.key,
+    paletteId: palette.id,
+    fontId: font.id,
+    notes
+  };
+  return {
+    svg: composed.svg,
+    width: composed.width,
+    height: composed.height,
+    engine,
+    palette,
+    font,
+    icon: iconDef?.key,
+    shape,
+    layout,
+    mood: mood.id,
+    name: spec.name,
+    seed,
+    interpreted
+  };
+}
+function generateLogoSet(brief, count = 12) {
+  const base = resolveSeed(brief.seed, brief.name);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push(generateLogo({ ...brief, seed: base + i * 2654435761 >>> 0 }));
+  }
+  return out;
+}
+function suggest(brief) {
+  return generateLogo(brief).interpreted;
+}
+
+// src/brand.ts
+var FAVICON_SIZES = [16, 32, 48, 64, 180, 192, 512];
+function resize(svg, size) {
+  return svg.replace(/width="[^"]*"/, `width="${size}"`).replace(/height="[^"]*"/, `height="${size}"`);
+}
+function generateFavicon(brief, sizes = FAVICON_SIZES) {
+  const base = generateLogo(brief);
+  const mark = generateLogo({
+    ...brief,
+    seed: base.seed,
+    palette: brief.palette ?? base.palette.id,
+    engine: base.icon ? "wordmark" : "monogram",
+    icon: base.icon,
+    shape: brief.shape && brief.shape !== "none" ? brief.shape : "squircle",
+    layout: "mark-only",
+    background: "gradient",
+    size: 512
+  });
+  const links = `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">`;
+  return {
+    svg: mark.svg,
+    sizes: sizes.map((s) => ({ size: s, svg: resize(mark.svg, s) })),
+    links,
+    manifestIcons: [192, 512].map((s) => ({ src: `/icon-${s}.png`, sizes: `${s}x${s}`, type: "image/png" }))
+  };
+}
+function cssVars(p, f) {
+  return [
+    ":root {",
+    `  --brand-bg: ${p.bg};`,
+    `  --brand-surface: ${p.surface};`,
+    `  --brand-primary: ${p.primary};`,
+    `  --brand-accent: ${p.accent};`,
+    `  --brand-on: ${p.on};`,
+    `  --brand-gradient: linear-gradient(60deg, ${p.from}, ${p.to});`,
+    `  --brand-font-display: ${f.stack};`,
+    "}"
+  ].join("\n");
+}
+function generateBrandKit(brief) {
+  const base = generateLogo({ ...brief, layout: "icon-left" });
+  const lock = {
+    seed: base.seed,
+    palette: brief.palette ?? base.palette.id,
+    font: brief.font ?? base.font.id,
+    engine: base.engine,
+    icon: base.icon,
+    shape: base.shape,
+    keywords: brief.keywords,
+    industry: brief.industry
+  };
+  const variant = (layout, background2 = "surface") => generateLogo({ ...brief, ...lock, layout, background: background2 });
+  return {
+    name: base.name,
+    primary: variant("icon-left"),
+    stacked: variant("icon-top"),
+    mark: variant("mark-only", "gradient"),
+    wordmark: variant("wordmark-only", "transparent"),
+    mono: generateLogo({ ...brief, ...lock, palette: "slate-mono", layout: "icon-left", background: "transparent" }),
+    favicon: generateFavicon({ ...brief, ...lock }),
+    palette: base.palette,
+    font: base.font,
+    colors: [
+      { role: "primary", hex: base.palette.primary },
+      { role: "accent", hex: base.palette.accent },
+      { role: "gradient-from", hex: base.palette.from },
+      { role: "gradient-to", hex: base.palette.to },
+      { role: "surface", hex: base.palette.surface },
+      { role: "on", hex: base.palette.on }
+    ],
+    css: cssVars(base.palette, base.font)
+  };
+}
+
+// src/animate.ts
+function animateLogo(input, opts = {}) {
+  const result = "svg" in input ? input : generateLogo(input);
+  const w = result.width;
+  const h = result.height;
+  const dur = opts.duration ?? 1500;
+  const iter = opts.loop ? "infinite" : "1";
+  const shimmer = opts.shimmer !== false;
+  const style = `<style>@keyframes lac-in{0%{opacity:0;transform:translateY(${Math.round(h * 0.03)}px) scale(.9)}55%{opacity:1}100%{opacity:1;transform:none}}@keyframes lac-shim{0%{transform:translateX(${(-w * 0.55).toFixed(0)}px) skewX(-14deg)}50%,100%{transform:translateX(${(w * 1.15).toFixed(0)}px) skewX(-14deg)}}.lac-in{transform-box:fill-box;transform-origin:center;animation:lac-in ${dur}ms cubic-bezier(.2,.8,.2,1) ${iter} both}.lac-shim{transform-box:fill-box;transform-origin:center;opacity:.9;mix-blend-mode:overlay;animation:lac-shim ${Math.round(dur * 1.2)}ms ease ${Math.round(dur * 0.35)}ms ${iter} both}@media(prefers-reduced-motion:reduce){.lac-in{animation:none;opacity:1;transform:none}.lac-shim{display:none}}</style>`;
+  const shimDefs = shimmer ? `<linearGradient id="lac-shim-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` : "";
+  const shimRect = shimmer ? `<rect class="lac-shim" x="0" y="0" width="${(w * 0.4).toFixed(0)}" height="${h}" fill="url(#lac-shim-g)"/>` : "";
+  let svg = result.svg.replace(/(<svg\b[^>]*>)/, `$1${style}<defs>${shimDefs}</defs><g class="lac-in">`);
+  svg = svg.replace(/<\/svg>\s*$/, `</g>${shimRect}</svg>`);
+  return svg;
+}
+
+
+//# sourceMappingURL=index.js.map
+//# sourceMappingURL=index.js.map
+</script>
+<script>
+const FLOATER = typeof pywebview !== "undefined";
+const DATA = {
+ "palettes": [
+  {
+   "id": "midnight-azure",
+   "name": "Midnight Azure",
+   "mood": [
+    "tech",
+    "trust",
+    "bold",
+    "corporate"
+   ]
+  },
+  {
+   "id": "electric-violet",
+   "name": "Electric Violet",
+   "mood": [
+    "tech",
+    "creative",
+    "bold",
+    "future"
+   ]
+  },
+  {
+   "id": "sunset-flame",
+   "name": "Sunset Flame",
+   "mood": [
+    "warm",
+    "bold",
+    "food",
+    "energy"
+   ]
+  },
+  {
+   "id": "forest-verdant",
+   "name": "Forest Verdant",
+   "mood": [
+    "eco",
+    "calm",
+    "organic",
+    "health"
+   ]
+  },
+  {
+   "id": "royal-gold",
+   "name": "Royal Gold",
+   "mood": [
+    "luxe",
+    "heritage",
+    "premium",
+    "elegant"
+   ]
+  },
+  {
+   "id": "rose-blush",
+   "name": "Rose Blush",
+   "mood": [
+    "playful",
+    "beauty",
+    "warm",
+    "friendly"
+   ]
+  },
+  {
+   "id": "ocean-teal",
+   "name": "Ocean Teal",
+   "mood": [
+    "calm",
+    "trust",
+    "medical",
+    "clean"
+   ]
+  },
+  {
+   "id": "slate-mono",
+   "name": "Slate Mono",
+   "mood": [
+    "minimal",
+    "mono",
+    "corporate",
+    "modern"
+   ]
+  },
+  {
+   "id": "ink-noir",
+   "name": "Ink Noir",
+   "mood": [
+    "minimal",
+    "mono",
+    "luxe",
+    "bold"
+   ]
+  },
+  {
+   "id": "coral-crush",
+   "name": "Coral Crush",
+   "mood": [
+    "playful",
+    "food",
+    "warm",
+    "energy"
+   ]
+  },
+  {
+   "id": "deep-indigo",
+   "name": "Deep Indigo",
+   "mood": [
+    "finance",
+    "trust",
+    "corporate",
+    "tech"
+   ]
+  },
+  {
+   "id": "emerald-lux",
+   "name": "Emerald Lux",
+   "mood": [
+    "luxe",
+    "finance",
+    "premium",
+    "eco"
+   ]
+  },
+  {
+   "id": "cyber-lime",
+   "name": "Cyber Lime",
+   "mood": [
+    "tech",
+    "bold",
+    "future",
+    "energy"
+   ]
+  },
+  {
+   "id": "berry-wine",
+   "name": "Berry Wine",
+   "mood": [
+    "luxe",
+    "beauty",
+    "warm",
+    "premium"
+   ]
+  },
+  {
+   "id": "sky-fresh",
+   "name": "Sky Fresh",
+   "mood": [
+    "clean",
+    "friendly",
+    "calm",
+    "medical"
+   ]
+  },
+  {
+   "id": "terra-clay",
+   "name": "Terra Clay",
+   "mood": [
+    "organic",
+    "warm",
+    "earthy",
+    "heritage"
+   ]
+  },
+  {
+   "id": "grape-soda",
+   "name": "Grape Soda",
+   "mood": [
+    "playful",
+    "creative",
+    "bold",
+    "friendly"
+   ]
+  },
+  {
+   "id": "mint-clean",
+   "name": "Mint Clean",
+   "mood": [
+    "clean",
+    "eco",
+    "health",
+    "calm"
+   ]
+  },
+  {
+   "id": "crimson-bold",
+   "name": "Crimson Bold",
+   "mood": [
+    "bold",
+    "energy",
+    "sport",
+    "food"
+   ]
+  },
+  {
+   "id": "steel-blue",
+   "name": "Steel Blue",
+   "mood": [
+    "corporate",
+    "trust",
+    "industrial",
+    "tech"
+   ]
+  },
+  {
+   "id": "amber-glow",
+   "name": "Amber Glow",
+   "mood": [
+    "warm",
+    "friendly",
+    "energy",
+    "food"
+   ]
+  },
+  {
+   "id": "aqua-marine",
+   "name": "Aqua Marine",
+   "mood": [
+    "calm",
+    "clean",
+    "travel",
+    "fresh"
+   ]
+  },
+  {
+   "id": "plum-noir",
+   "name": "Plum Noir",
+   "mood": [
+    "luxe",
+    "creative",
+    "mono",
+    "elegant"
+   ]
+  },
+  {
+   "id": "graphite-orange",
+   "name": "Graphite Orange",
+   "mood": [
+    "industrial",
+    "bold",
+    "sport",
+    "modern"
+   ]
+  },
+  {
+   "id": "teal-gold",
+   "name": "Teal Gold",
+   "mood": [
+    "luxe",
+    "finance",
+    "premium",
+    "corporate"
+   ]
+  },
+  {
+   "id": "sunrise-coral",
+   "name": "Sunrise Coral",
+   "mood": [
+    "warm",
+    "food",
+    "friendly",
+    "energy"
+   ]
+  },
+  {
+   "id": "deep-forest",
+   "name": "Deep Forest",
+   "mood": [
+    "eco",
+    "heritage",
+    "calm",
+    "organic"
+   ]
+  },
+  {
+   "id": "neon-magenta",
+   "name": "Neon Magenta",
+   "mood": [
+    "creative",
+    "bold",
+    "playful",
+    "future"
+   ]
+  },
+  {
+   "id": "arctic-blue",
+   "name": "Arctic Blue",
+   "mood": [
+    "clean",
+    "medical",
+    "tech",
+    "calm"
+   ]
+  },
+  {
+   "id": "charcoal-lime",
+   "name": "Charcoal Lime",
+   "mood": [
+    "industrial",
+    "tech",
+    "bold",
+    "sport"
+   ]
+  },
+  {
+   "id": "lavender-dream",
+   "name": "Lavender Dream",
+   "mood": [
+    "beauty",
+    "playful",
+    "calm",
+    "friendly"
+   ]
+  },
+  {
+   "id": "ruby-noir",
+   "name": "Ruby Noir",
+   "mood": [
+    "luxe",
+    "beauty",
+    "bold",
+    "premium"
+   ]
+  },
+  {
+   "id": "honey-amber",
+   "name": "Honey Amber",
+   "mood": [
+    "warm",
+    "food",
+    "heritage",
+    "friendly"
+   ]
+  },
+  {
+   "id": "cobalt-electric",
+   "name": "Cobalt Electric",
+   "mood": [
+    "tech",
+    "bold",
+    "future",
+    "trust"
+   ]
+  },
+  {
+   "id": "sage-earth",
+   "name": "Sage Earth",
+   "mood": [
+    "eco",
+    "organic",
+    "calm",
+    "health"
+   ]
+  },
+  {
+   "id": "peach-cream",
+   "name": "Peach Cream",
+   "mood": [
+    "playful",
+    "beauty",
+    "friendly",
+    "kids"
+   ]
+  },
+  {
+   "id": "crypto-gold",
+   "name": "Crypto Gold",
+   "mood": [
+    "crypto",
+    "finance",
+    "bold",
+    "tech"
+   ]
+  },
+  {
+   "id": "coral-reef",
+   "name": "Coral Reef",
+   "mood": [
+    "playful",
+    "food",
+    "warm",
+    "creative"
+   ]
+  },
+  {
+   "id": "nordic-slate",
+   "name": "Nordic Slate",
+   "mood": [
+    "corporate",
+    "minimal",
+    "modern",
+    "legal"
+   ]
+  },
+  {
+   "id": "botanic",
+   "name": "Botanic",
+   "mood": [
+    "eco",
+    "organic",
+    "health",
+    "calm"
+   ]
+  },
+  {
+   "id": "berry-plum",
+   "name": "Berry Plum",
+   "mood": [
+    "beauty",
+    "luxury",
+    "creative",
+    "bold"
+   ]
+  },
+  {
+   "id": "deep-teal",
+   "name": "Deep Teal",
+   "mood": [
+    "health",
+    "corporate",
+    "calm",
+    "tech"
+   ]
+  }
+ ],
+ "icons": [
+  {
+   "key": "bolt",
+   "kw": [
+    "energy",
+    "power",
+    "fast",
+    "electric",
+    "speed",
+    "charge",
+    "quick"
+   ]
+  },
+  {
+   "key": "leaf",
+   "kw": [
+    "eco",
+    "nature",
+    "green",
+    "organic",
+    "plant",
+    "garden",
+    "bio",
+    "sustainable"
+   ]
+  },
+  {
+   "key": "cup",
+   "kw": [
+    "coffee",
+    "cafe",
+    "tea",
+    "drink",
+    "warm",
+    "beverage",
+    "espresso",
+    "brew"
+   ]
+  },
+  {
+   "key": "rocket",
+   "kw": [
+    "launch",
+    "startup",
+    "fast",
+    "space",
+    "growth",
+    "boost",
+    "ship"
+   ]
+  },
+  {
+   "key": "cart",
+   "kw": [
+    "shop",
+    "store",
+    "ecommerce",
+    "retail",
+    "buy",
+    "market",
+    "cart",
+    "grocery"
+   ]
+  },
+  {
+   "key": "chart",
+   "kw": [
+    "finance",
+    "growth",
+    "analytics",
+    "data",
+    "stats",
+    "trade",
+    "invest",
+    "report"
+   ]
+  },
+  {
+   "key": "code",
+   "kw": [
+    "dev",
+    "tech",
+    "software",
+    "api",
+    "program",
+    "developer",
+    "engineering",
+    "web"
+   ]
+  },
+  {
+   "key": "cloud",
+   "kw": [
+    "cloud",
+    "saas",
+    "storage",
+    "hosting",
+    "weather",
+    "backup",
+    "server"
+   ]
+  },
+  {
+   "key": "heart",
+   "kw": [
+    "health",
+    "care",
+    "love",
+    "charity",
+    "beauty",
+    "wellness",
+    "dating"
+   ]
+  },
+  {
+   "key": "star",
+   "kw": [
+    "quality",
+    "rating",
+    "premium",
+    "favorite",
+    "best",
+    "review",
+    "award"
+   ]
+  },
+  {
+   "key": "shield",
+   "kw": [
+    "security",
+    "trust",
+    "protect",
+    "insurance",
+    "safe",
+    "guard",
+    "defense",
+    "cyber"
+   ]
+  },
+  {
+   "key": "globe",
+   "kw": [
+    "global",
+    "world",
+    "travel",
+    "network",
+    "web",
+    "international",
+    "geo"
+   ]
+  },
+  {
+   "key": "camera",
+   "kw": [
+    "photo",
+    "media",
+    "studio",
+    "creative",
+    "photography",
+    "video",
+    "capture"
+   ]
+  },
+  {
+   "key": "brush",
+   "kw": [
+    "art",
+    "design",
+    "paint",
+    "creative",
+    "studio",
+    "agency",
+    "draw"
+   ]
+  },
+  {
+   "key": "book",
+   "kw": [
+    "education",
+    "learn",
+    "publish",
+    "read",
+    "school",
+    "academy",
+    "course",
+    "library"
+   ]
+  },
+  {
+   "key": "wrench",
+   "kw": [
+    "repair",
+    "service",
+    "build",
+    "tools",
+    "fix",
+    "maintenance",
+    "mechanic"
+   ]
+  },
+  {
+   "key": "gear",
+   "kw": [
+    "settings",
+    "tech",
+    "engineering",
+    "config",
+    "industrial",
+    "system",
+    "process"
+   ]
+  },
+  {
+   "key": "chat",
+   "kw": [
+    "message",
+    "community",
+    "social",
+    "support",
+    "talk",
+    "forum",
+    "chat",
+    "connect"
+   ]
+  },
+  {
+   "key": "pin",
+   "kw": [
+    "location",
+    "map",
+    "place",
+    "local",
+    "travel",
+    "navigation",
+    "geo",
+    "address"
+   ]
+  },
+  {
+   "key": "home",
+   "kw": [
+    "home",
+    "realestate",
+    "house",
+    "property",
+    "living",
+    "estate",
+    "build",
+    "interior"
+   ]
+  },
+  {
+   "key": "shop",
+   "kw": [
+    "store",
+    "market",
+    "retail",
+    "boutique",
+    "business",
+    "vendor",
+    "mall"
+   ]
+  },
+  {
+   "key": "truck",
+   "kw": [
+    "delivery",
+    "logistics",
+    "shipping",
+    "transport",
+    "move",
+    "courier",
+    "freight"
+   ]
+  },
+  {
+   "key": "wallet",
+   "kw": [
+    "finance",
+    "money",
+    "pay",
+    "bank",
+    "wallet",
+    "fintech",
+    "payment",
+    "budget"
+   ]
+  },
+  {
+   "key": "coin",
+   "kw": [
+    "money",
+    "finance",
+    "crypto",
+    "currency",
+    "pay",
+    "token",
+    "gold",
+    "cash"
+   ]
+  },
+  {
+   "key": "phone",
+   "kw": [
+    "mobile",
+    "contact",
+    "call",
+    "app",
+    "telecom",
+    "device",
+    "smartphone"
+   ]
+  },
+  {
+   "key": "wifi",
+   "kw": [
+    "network",
+    "internet",
+    "connect",
+    "signal",
+    "telecom",
+    "wireless",
+    "isp"
+   ]
+  },
+  {
+   "key": "music",
+   "kw": [
+    "music",
+    "audio",
+    "sound",
+    "media",
+    "entertainment",
+    "podcast",
+    "song"
+   ]
+  },
+  {
+   "key": "fork",
+   "kw": [
+    "food",
+    "restaurant",
+    "dining",
+    "cafe",
+    "kitchen",
+    "chef",
+    "meal",
+    "eat"
+   ]
+  },
+  {
+   "key": "scissors",
+   "kw": [
+    "barber",
+    "salon",
+    "beauty",
+    "craft",
+    "cut",
+    "hair",
+    "tailor",
+    "stylist"
+   ]
+  },
+  {
+   "key": "paw",
+   "kw": [
+    "pet",
+    "animal",
+    "vet",
+    "care",
+    "dog",
+    "cat",
+    "wildlife"
+   ]
+  },
+  {
+   "key": "sun",
+   "kw": [
+    "energy",
+    "solar",
+    "weather",
+    "bright",
+    "summer",
+    "power",
+    "light"
+   ]
+  },
+  {
+   "key": "mountain",
+   "kw": [
+    "travel",
+    "outdoor",
+    "adventure",
+    "nature",
+    "peak",
+    "hiking",
+    "summit"
+   ]
+  },
+  {
+   "key": "wave",
+   "kw": [
+    "water",
+    "ocean",
+    "flow",
+    "fluid",
+    "beach",
+    "sea",
+    "surf",
+    "liquid"
+   ]
+  },
+  {
+   "key": "hexagon",
+   "kw": [
+    "tech",
+    "blockchain",
+    "structure",
+    "geometric",
+    "hex",
+    "modular",
+    "grid"
+   ]
+  },
+  {
+   "key": "spark",
+   "kw": [
+    "magic",
+    "ai",
+    "new",
+    "creative",
+    "shine",
+    "smart",
+    "innovation"
+   ]
+  },
+  {
+   "key": "drop",
+   "kw": [
+    "water",
+    "clean",
+    "eco",
+    "medical",
+    "liquid",
+    "pure",
+    "hydro",
+    "laundry"
+   ]
+  },
+  {
+   "key": "flame",
+   "kw": [
+    "fire",
+    "energy",
+    "hot",
+    "cook",
+    "passion",
+    "grill",
+    "heat",
+    "bbq"
+   ]
+  },
+  {
+   "key": "cube",
+   "kw": [
+    "product",
+    "box",
+    "package",
+    "build",
+    "3d",
+    "block",
+    "logistics",
+    "supply"
+   ]
+  },
+  {
+   "key": "eye",
+   "kw": [
+    "vision",
+    "watch",
+    "view",
+    "security",
+    "media",
+    "optics",
+    "monitor"
+   ]
+  },
+  {
+   "key": "crown",
+   "kw": [
+    "luxe",
+    "premium",
+    "royal",
+    "king",
+    "best",
+    "vip",
+    "elite",
+    "gold"
+   ]
+  },
+  {
+   "key": "graduation",
+   "kw": [
+    "education",
+    "school",
+    "university",
+    "academy",
+    "learn",
+    "graduate",
+    "course",
+    "student"
+   ]
+  },
+  {
+   "key": "dumbbell",
+   "kw": [
+    "gym",
+    "fitness",
+    "workout",
+    "sport",
+    "health",
+    "training",
+    "muscle",
+    "exercise"
+   ]
+  },
+  {
+   "key": "scale",
+   "kw": [
+    "legal",
+    "law",
+    "justice",
+    "balance",
+    "attorney",
+    "court",
+    "lawyer",
+    "compliance"
+   ]
+  },
+  {
+   "key": "key",
+   "kw": [
+    "realestate",
+    "access",
+    "unlock",
+    "property",
+    "rental",
+    "keys",
+    "estate"
+   ]
+  },
+  {
+   "key": "plane",
+   "kw": [
+    "travel",
+    "flight",
+    "airline",
+    "trip",
+    "tourism",
+    "journey",
+    "holiday",
+    "send"
+   ]
+  },
+  {
+   "key": "car",
+   "kw": [
+    "auto",
+    "car",
+    "ride",
+    "taxi",
+    "garage",
+    "mechanic",
+    "vehicle",
+    "drive"
+   ]
+  },
+  {
+   "key": "chip",
+   "kw": [
+    "tech",
+    "hardware",
+    "iot",
+    "ai",
+    "semiconductor",
+    "electronics",
+    "processor",
+    "chip"
+   ]
+  },
+  {
+   "key": "gift",
+   "kw": [
+    "gift",
+    "ecommerce",
+    "reward",
+    "celebration",
+    "store",
+    "present",
+    "surprise",
+    "loyalty"
+   ]
+  },
+  {
+   "key": "calendar",
+   "kw": [
+    "schedule",
+    "booking",
+    "event",
+    "planner",
+    "date",
+    "calendar",
+    "appointment",
+    "agenda"
+   ]
+  },
+  {
+   "key": "clock",
+   "kw": [
+    "time",
+    "schedule",
+    "fast",
+    "productivity",
+    "hours",
+    "watch",
+    "timer",
+    "deadline"
+   ]
+  },
+  {
+   "key": "mail",
+   "kw": [
+    "email",
+    "contact",
+    "newsletter",
+    "message",
+    "communication",
+    "inbox",
+    "mailer",
+    "crm"
+   ]
+  },
+  {
+   "key": "lock",
+   "kw": [
+    "security",
+    "privacy",
+    "protect",
+    "safe",
+    "lock",
+    "password",
+    "vault",
+    "encrypt"
+   ]
+  },
+  {
+   "key": "tag",
+   "kw": [
+    "price",
+    "sale",
+    "retail",
+    "label",
+    "discount",
+    "tag",
+    "offer",
+    "deal"
+   ]
+  },
+  {
+   "key": "brain",
+   "kw": [
+    "ai",
+    "smart",
+    "mind",
+    "learning",
+    "psychology",
+    "brain",
+    "intelligence",
+    "think"
+   ]
+  },
+  {
+   "key": "flask",
+   "kw": [
+    "lab",
+    "science",
+    "chemistry",
+    "research",
+    "biotech",
+    "experiment",
+    "pharma",
+    "chemical"
+   ]
+  },
+  {
+   "key": "cross",
+   "kw": [
+    "medical",
+    "clinic",
+    "pharmacy",
+    "health",
+    "hospital",
+    "aid",
+    "plus",
+    "emergency"
+   ]
+  },
+  {
+   "key": "edit",
+   "kw": [
+    "write",
+    "content",
+    "blog",
+    "edit",
+    "author",
+    "copywriting",
+    "note",
+    "publish"
+   ]
+  },
+  {
+   "key": "megaphone",
+   "kw": [
+    "marketing",
+    "ads",
+    "promo",
+    "announce",
+    "pr",
+    "campaign",
+    "broadcast",
+    "launch"
+   ]
+  },
+  {
+   "key": "target",
+   "kw": [
+    "goal",
+    "marketing",
+    "focus",
+    "aim",
+    "strategy",
+    "target",
+    "objective",
+    "precision"
+   ]
+  },
+  {
+   "key": "trophy",
+   "kw": [
+    "award",
+    "win",
+    "sport",
+    "achievement",
+    "best",
+    "trophy",
+    "champion",
+    "prize"
+   ]
+  },
+  {
+   "key": "building",
+   "kw": [
+    "office",
+    "corporate",
+    "business",
+    "company",
+    "enterprise",
+    "realestate",
+    "tower",
+    "firm"
+   ]
+  },
+  {
+   "key": "lightbulb",
+   "kw": [
+    "idea",
+    "innovation",
+    "creative",
+    "startup",
+    "bright",
+    "invention",
+    "insight",
+    "smart"
+   ]
+  },
+  {
+   "key": "gamepad",
+   "kw": [
+    "game",
+    "gaming",
+    "esports",
+    "play",
+    "entertainment",
+    "arcade",
+    "console",
+    "fun"
+   ]
+  },
+  {
+   "key": "shirt",
+   "kw": [
+    "fashion",
+    "clothing",
+    "apparel",
+    "boutique",
+    "retail",
+    "tshirt",
+    "wear",
+    "style"
+   ]
+  },
+  {
+   "key": "balloon",
+   "kw": [
+    "kids",
+    "party",
+    "toy",
+    "children",
+    "fun",
+    "celebration",
+    "birthday",
+    "playful"
+   ]
+  },
+  {
+   "key": "palette-art",
+   "kw": [
+    "art",
+    "design",
+    "paint",
+    "creative",
+    "color",
+    "artist",
+    "gallery",
+    "illustration"
+   ]
+  },
+  {
+   "key": "wheat",
+   "kw": [
+    "agriculture",
+    "farm",
+    "organic",
+    "grain",
+    "harvest",
+    "crop",
+    "wheat",
+    "rural"
+   ]
+  },
+  {
+   "key": "umbrella",
+   "kw": [
+    "insurance",
+    "protection",
+    "weather",
+    "umbrella",
+    "coverage",
+    "safe",
+    "shelter"
+   ]
+  },
+  {
+   "key": "tooth",
+   "kw": [
+    "dental",
+    "dentist",
+    "tooth",
+    "orthodontics",
+    "oral",
+    "clinic",
+    "smile"
+   ]
+  },
+  {
+   "key": "glasses",
+   "kw": [
+    "optometry",
+    "eyewear",
+    "glasses",
+    "vision",
+    "optical",
+    "fashion",
+    "sunglasses"
+   ]
+  },
+  {
+   "key": "headphones",
+   "kw": [
+    "audio",
+    "dj",
+    "music",
+    "headphones",
+    "support",
+    "sound",
+    "gaming",
+    "helpdesk"
+   ]
+  },
+  {
+   "key": "microphone",
+   "kw": [
+    "podcast",
+    "audio",
+    "voice",
+    "media",
+    "microphone",
+    "recording",
+    "radio",
+    "singer"
+   ]
+  },
+  {
+   "key": "hardhat",
+   "kw": [
+    "construction",
+    "build",
+    "contractor",
+    "hardhat",
+    "engineering",
+    "safety",
+    "builder"
+   ]
+  },
+  {
+   "key": "people",
+   "kw": [
+    "team",
+    "hr",
+    "community",
+    "people",
+    "agency",
+    "group",
+    "social",
+    "recruiting"
+   ]
+  },
+  {
+   "key": "gem",
+   "kw": [
+    "jewelry",
+    "luxury",
+    "gem",
+    "diamond",
+    "premium",
+    "beauty",
+    "boutique",
+    "crystal"
+   ]
+  },
+  {
+   "key": "anchor",
+   "kw": [
+    "marine",
+    "nautical",
+    "anchor",
+    "travel",
+    "boat",
+    "sea",
+    "harbor",
+    "shipping"
+   ]
+  },
+  {
+   "key": "compass",
+   "kw": [
+    "travel",
+    "navigation",
+    "compass",
+    "adventure",
+    "explore",
+    "direction",
+    "outdoor",
+    "guide"
+   ]
+  },
+  {
+   "key": "spray",
+   "kw": [
+    "cleaning",
+    "service",
+    "spray",
+    "hygiene",
+    "sanitize",
+    "laundry",
+    "housekeeping"
+   ]
+  },
+  {
+   "key": "battery",
+   "kw": [
+    "energy",
+    "power",
+    "battery",
+    "ev",
+    "charge",
+    "electric",
+    "tech",
+    "solar"
+   ]
+  },
+  {
+   "key": "bitcoin",
+   "kw": [
+    "crypto",
+    "bitcoin",
+    "blockchain",
+    "coin",
+    "token",
+    "web3",
+    "currency",
+    "defi"
+   ]
+  },
+  {
+   "key": "package",
+   "kw": [
+    "delivery",
+    "package",
+    "box",
+    "shipping",
+    "logistics",
+    "parcel",
+    "fulfilment",
+    "warehouse"
+   ]
+  },
+  {
+   "key": "ship",
+   "kw": [
+    "ship",
+    "boat",
+    "marine",
+    "cargo",
+    "shipping",
+    "sea",
+    "nautical",
+    "freight"
+   ]
+  },
+  {
+   "key": "pizza",
+   "kw": [
+    "pizza",
+    "food",
+    "restaurant",
+    "italian",
+    "slice",
+    "kitchen",
+    "dining",
+    "fastfood"
+   ]
+  },
+  {
+   "key": "chef-hat",
+   "kw": [
+    "chef",
+    "cooking",
+    "restaurant",
+    "kitchen",
+    "food",
+    "culinary",
+    "catering",
+    "bakery"
+   ]
+  },
+  {
+   "key": "pill",
+   "kw": [
+    "pharmacy",
+    "medicine",
+    "health",
+    "pill",
+    "capsule",
+    "drug",
+    "medical",
+    "wellness"
+   ]
+  },
+  {
+   "key": "stethoscope",
+   "kw": [
+    "health",
+    "doctor",
+    "medical",
+    "clinic",
+    "stethoscope",
+    "care",
+    "hospital",
+    "checkup"
+   ]
+  },
+  {
+   "key": "dna",
+   "kw": [
+    "dna",
+    "biotech",
+    "science",
+    "genetics",
+    "research",
+    "health",
+    "lab",
+    "bio"
+   ]
+  },
+  {
+   "key": "robot",
+   "kw": [
+    "robot",
+    "ai",
+    "automation",
+    "bot",
+    "robotics",
+    "tech",
+    "machine",
+    "assistant"
+   ]
+  },
+  {
+   "key": "database",
+   "kw": [
+    "database",
+    "data",
+    "server",
+    "storage",
+    "cloud",
+    "backend",
+    "hosting",
+    "sql"
+   ]
+  },
+  {
+   "key": "atom",
+   "kw": [
+    "science",
+    "atom",
+    "physics",
+    "research",
+    "lab",
+    "nuclear",
+    "chemistry",
+    "education"
+   ]
+  },
+  {
+   "key": "hammer",
+   "kw": [
+    "construction",
+    "hammer",
+    "build",
+    "tools",
+    "repair",
+    "carpentry",
+    "diy",
+    "hardware"
+   ]
+  },
+  {
+   "key": "ruler",
+   "kw": [
+    "design",
+    "measure",
+    "ruler",
+    "architecture",
+    "construction",
+    "scale",
+    "drafting",
+    "precision"
+   ]
+  },
+  {
+   "key": "gavel",
+   "kw": [
+    "legal",
+    "law",
+    "gavel",
+    "court",
+    "justice",
+    "attorney",
+    "lawyer",
+    "judge"
+   ]
+  },
+  {
+   "key": "soccer",
+   "kw": [
+    "sports",
+    "soccer",
+    "football",
+    "ball",
+    "game",
+    "team",
+    "athletic",
+    "league"
+   ]
+  },
+  {
+   "key": "medal",
+   "kw": [
+    "award",
+    "medal",
+    "winner",
+    "achievement",
+    "prize",
+    "champion",
+    "reward",
+    "honor"
+   ]
+  },
+  {
+   "key": "bike",
+   "kw": [
+    "bike",
+    "bicycle",
+    "cycling",
+    "sport",
+    "eco",
+    "transport",
+    "fitness",
+    "ride"
+   ]
+  },
+  {
+   "key": "seedling",
+   "kw": [
+    "agriculture",
+    "seedling",
+    "sprout",
+    "grow",
+    "farm",
+    "nature",
+    "eco",
+    "organic"
+   ]
+  },
+  {
+   "key": "ring",
+   "kw": [
+    "jewelry",
+    "ring",
+    "diamond",
+    "luxury",
+    "wedding",
+    "gem",
+    "engagement",
+    "precious"
+   ]
+  },
+  {
+   "key": "handbag",
+   "kw": [
+    "fashion",
+    "handbag",
+    "bag",
+    "shopping",
+    "boutique",
+    "accessory",
+    "retail",
+    "style"
+   ]
+  },
+  {
+   "key": "suitcase",
+   "kw": [
+    "travel",
+    "suitcase",
+    "luggage",
+    "trip",
+    "business",
+    "journey",
+    "vacation",
+    "tourism"
+   ]
+  },
+  {
+   "key": "ticket",
+   "kw": [
+    "ticket",
+    "event",
+    "cinema",
+    "booking",
+    "pass",
+    "entertainment",
+    "admission",
+    "concert"
+   ]
+  },
+  {
+   "key": "pencil",
+   "kw": [
+    "education",
+    "pencil",
+    "write",
+    "edit",
+    "design",
+    "draw",
+    "create",
+    "stationery"
+   ]
+  },
+  {
+   "key": "speaker",
+   "kw": [
+    "audio",
+    "speaker",
+    "sound",
+    "music",
+    "hifi",
+    "podcast",
+    "bass",
+    "stereo"
+   ]
+  },
+  {
+   "key": "sofa",
+   "kw": [
+    "furniture",
+    "sofa",
+    "couch",
+    "home",
+    "interior",
+    "decor",
+    "comfort",
+    "living"
+   ]
+  }
+ ],
+ "moods": [
+  {
+   "id": "techy",
+   "name": "Techy"
+  },
+  {
+   "id": "minimal",
+   "name": "Minimal"
+  },
+  {
+   "id": "luxe",
+   "name": "Luxe"
+  },
+  {
+   "id": "playful",
+   "name": "Playful"
+  },
+  {
+   "id": "eco",
+   "name": "Eco"
+  },
+  {
+   "id": "bold",
+   "name": "Bold"
+  },
+  {
+   "id": "food",
+   "name": "Food"
+  },
+  {
+   "id": "medical",
+   "name": "Medical"
+  },
+  {
+   "id": "finance",
+   "name": "Finance"
+  },
+  {
+   "id": "creative",
+   "name": "Creative"
+  },
+  {
+   "id": "heritage",
+   "name": "Heritage"
+  },
+  {
+   "id": "modern",
+   "name": "Modern"
+  },
+  {
+   "id": "education",
+   "name": "Education"
+  },
+  {
+   "id": "legal",
+   "name": "Legal"
+  },
+  {
+   "id": "realestate",
+   "name": "Real Estate"
+  },
+  {
+   "id": "kids",
+   "name": "Kids"
+  }
+ ]
+};
+
+// ===== 中文显示名映射（内部传值仍为英文 id，功能不变）=====
+const ZH_ENGINE = { monogram: "字母组合", wordmark: "文字标", abstract: "抽象图形", emblem: "徽章", lettermark: "字母标" };
+const ZH_SHAPE = { circle: "圆形", rounded: "圆角", squircle: "方圆", hexagon: "六边形", shield: "盾形", seal: "印章", diamond: "菱形", blob: "流线形", none: "无" };
+const ZH_LAYOUT = { "icon-left": "图标在左", "icon-top": "图标在上", stacked: "上下堆叠", "wordmark-only": "纯文字", emblem: "徽章式", "mark-only": "纯图形" };
+const ZH_ROLE = { bg: "背景", surface: "面板", primary: "主色", accent: "强调", on: "文字色" };
+const ZH_MOOD = {"techy":"科技感","minimal":"极简","luxe":"轻奢","playful":"活泼","eco":"自然环保","bold":"大胆醒目","food":"餐饮美食","medical":"医疗健康","finance":"金融","creative":"创意设计","heritage":"经典传承","modern":"现代","education":"教育培训","legal":"法律","realestate":"房地产","kids":"儿童亲子"};
+const ZH_PALETTE = {"midnight-azure":"午夜蔚蓝","electric-violet":"电光紫","sunset-flame":"落日焰橙","forest-verdant":"森林翠绿","royal-gold":"皇家金","rose-blush":"玫瑰粉","ocean-teal":"海洋青","slate-mono":"石板灰","ink-noir":"墨黑","coral-crush":"珊瑚橘","deep-indigo":"深靛蓝","emerald-lux":"祖母绿","cyber-lime":"电光青柠","berry-wine":"浆果酒红","sky-fresh":"晴空浅蓝","terra-clay":"陶土棕","grape-soda":"葡萄汽水","mint-clean":"薄荷绿","crimson-bold":"绯红","steel-blue":"钢青蓝","amber-glow":"琥珀光","aqua-marine":"碧海青","plum-noir":"暗梅紫","graphite-orange":"石墨橙","teal-gold":"青金","sunrise-coral":"朝阳珊瑚","deep-forest":"深林绿","neon-magenta":"霓虹洋红","arctic-blue":"冰川蓝","charcoal-lime":"炭灰青柠","lavender-dream":"薰衣草","ruby-noir":"红宝石黑","honey-amber":"蜂蜜琥珀","cobalt-electric":"电光钴蓝","sage-earth":"鼠尾草绿","peach-cream":"蜜桃奶油","crypto-gold":"加密金","coral-reef":"珊瑚礁","nordic-slate":"北欧灰蓝","botanic":"植物绿","berry-plum":"浆果梅紫","deep-teal":"深青"};
+const ZH_ICON = {"bolt":"闪电","leaf":"叶子","cup":"杯子","rocket":"火箭","cart":"购物车","chart":"图表","code":"代码","cloud":"云朵","heart":"爱心","star":"星星","shield":"盾牌","globe":"地球","camera":"相机","brush":"画笔","book":"书本","wrench":"扳手","gear":"齿轮","chat":"对话","pin":"定位","home":"房屋","shop":"店铺","truck":"货车","wallet":"钱包","coin":"硬币","phone":"手机","wifi":"信号","music":"音符","fork":"餐叉","scissors":"剪刀","paw":"爪印","sun":"太阳","mountain":"山峰","wave":"波浪","hexagon":"六边形","spark":"星火","drop":"水滴","flame":"火焰","cube":"立方体","eye":"眼睛","crown":"皇冠","graduation":"学士帽","dumbbell":"哑铃","scale":"天平","key":"钥匙","plane":"飞机","car":"汽车","chip":"芯片","gift":"礼物","calendar":"日历","clock":"时钟","mail":"邮件","lock":"锁","tag":"价签","brain":"大脑","flask":"烧瓶","cross":"医疗十字","edit":"编辑笔","megaphone":"喇叭","target":"靶心","trophy":"奖杯","building":"大楼","lightbulb":"灯泡","gamepad":"游戏手柄","shirt":"衣服","balloon":"气球","palette-art":"调色板","wheat":"麦穗","umbrella":"雨伞","tooth":"牙齿","glasses":"眼镜","headphones":"耳机","microphone":"麦克风","hardhat":"安全帽","people":"人群","gem":"宝石","anchor":"船锚","compass":"指南针","spray":"喷壶","battery":"电池","bitcoin":"比特币","package":"包裹","ship":"轮船","pizza":"披萨","chef-hat":"厨师帽","pill":"药丸","stethoscope":"听诊器","dna":"DNA","robot":"机器人","database":"数据库","atom":"原子","hammer":"锤子","ruler":"直尺","gavel":"法槌","soccer":"足球","medal":"奖牌","bike":"单车","seedling":"幼苗","ring":"戒指","handbag":"手袋","suitcase":"行李箱","ticket":"票券","pencil":"铅笔","speaker":"音箱","sofa":"沙发"};
+const zh = (map, id) => map[id] || id;
+
+// 填充下拉框（显示中文，值为英文 id）
+const $ = id => document.getElementById(id);
+for (const m of DATA.moods) $("style").add(new Option(zh(ZH_MOOD, m.id), m.id));
+for (const e in ZH_ENGINE) $("engine").add(new Option(ZH_ENGINE[e], e));
+for (const s in ZH_SHAPE) $("shape").add(new Option(ZH_SHAPE[s], s));
+for (const i of DATA.icons) $("icon").add(new Option(zh(ZH_ICON, i.key) + "（" + i.key + "）", i.key));
+for (const p of DATA.palettes) $("palette").add(new Option(zh(ZH_PALETTE, p.id) + "（" + p.id + "）", p.id));
+
+function brief(extra = {}) {
+  const b = { name: $("name").value.trim() || "My Brand", background: $("bg").value, size: +$("size").value || 480 };
+  const kw = $("kw").value.trim(); if (kw) b.keywords = kw;
+  for (const k of ["style","engine","shape","icon","palette"]) { const v = $(k).value; if (v) b[k] = v; }
+  const seed = $("seed").value.trim();
+  if (seed !== "") b.seed = isNaN(+seed) ? seed : +seed;
+  return Object.assign(b, extra);
+}
+
+let current = [];
+
+function render() {
+  const b = brief();
+  if (b.seed === undefined) b.seed = Math.floor(Math.random() * 1e9);
+  $("seed").value = b.seed;
+  current = generateLogoSet(b, FLOATER ? 6 : 12);
+  $("grid").innerHTML = current.map((r, i) =>
+    '<div class="card" data-i="' + i + '">' + r.svg +
+    '<div class="m"><b>' + r.name + '</b><br>' + zh(ZH_ENGINE, r.engine) + " · " + (r.icon ? zh(ZH_ICON, r.icon) : "首字母 " + initials(r.name)) +
+    "<br>seed " + r.seed + " · " + zh(ZH_PALETTE, r.palette.id) + "</div></div>").join("");
+}
+
+$("go").onclick = render;
+$("rand").onclick = () => { $("seed").value = ""; render(); };
+$("grid").onclick = ev => {
+  const c = ev.target.closest(".card"); if (!c) return;
+  openDetail(current[+c.dataset.i]);
+};
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1600); }
+
+let sel = null;
+function openDetail(r) {
+  sel = r;
+  $("dprev").innerHTML = r.svg;
+  $("dprops").innerHTML =
+    "引擎 <code>" + zh(ZH_ENGINE, r.engine) + "</code> · 图标 <code>" + (r.icon ? zh(ZH_ICON, r.icon) + "（" + r.icon + "）" : "—") +
+    "</code> · 形状 <code>" + zh(ZH_SHAPE, r.shape) + "</code> · 布局 <code>" + zh(ZH_LAYOUT, r.layout) +
+    "</code><br>字体 <code>" + r.font.display + "</code> · 风格 <code>" + zh(ZH_MOOD, r.mood) +
+    "</code> · 关键词解读 <code>" + r.interpreted.keywords.join(", ") + "</code>";
+  $("dsw").innerHTML = ["bg","surface","primary","accent","on"].map(k =>
+    '<i title="' + ZH_ROLE[k] + " " + r.palette[k] + '" style="background:' + r.palette[k] + '"></i>').join("") +
+    '<span style="font-size:11px;color:var(--dim);margin-left:4px;align-self:center">' + zh(ZH_PALETTE, r.palette.id) + "</span>";
+  $("detail").style.display = "flex";
+}
+$("close").onclick = () => $("detail").style.display = "none";
+$("detail").onclick = ev => { if (ev.target === $("detail")) $("detail").style.display = "none"; };
+
+$("dlsvg").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([sel.svg], { type: "image/svg+xml" }));
+  a.download = sel.name.replace(/[\\/:*?"<>|]/g, "_") + "-" + sel.engine + "-seed" + sel.seed + ".svg";
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$("cpsvg").onclick = () => { navigator.clipboard.writeText(sel.svg).then(() => toast("SVG 已复制")); };
+$("cpjs").onclick = () => {
+  const b = brief(); b.seed = sel.seed;
+  const code = 'import { generateLogo } from "@lacspace/logo";\n\nconst logo = generateLogo(' +
+    JSON.stringify(b, null, 2) + ');\n// logo.svg 即上面预览的图形（同 seed 完全复现）';
+  navigator.clipboard.writeText(code).then(() => toast("调用代码已复制"));
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("detail").style.display = "none"; });
+if (FLOATER) {
+  $("fclose").onclick = () => pywebview.api.close_window();
+  $("fmin").onclick = () => pywebview.api.minimize_window();
+  window.addEventListener("beforeunload", () => { try { pywebview.api.save_pos(); } catch (e) {} });
+} else {
+  if ($("fclose")) $("fclose").onclick = () => toast("浏览器版没有浮窗控制");
+  if ($("fmin")) $("fmin").onclick = () => toast("浏览器版没有浮窗控制");
+}
+render();
+</script>
+</body>
+</html>

@@ -28,8 +28,8 @@ CODE_FILES = [
     "启动.bat", "启动浮窗.bat", "启动离线AI.bat", "启动后端.py", "一键删除.bat",
     "README.txt", "docs/接入规范.md", "docs/使用说明.md", "docs/操作教程.md", "docs/迁移部署文档.md",
     "docs/复习题速查.txt", "VERSION.txt",
-    "vscode-extension/ai-floater/ai-floater-0.2.0.vsix",
-    "vscode-extension/box-editor/box-editor-0.1.0.vsix",
+    "vscode-extension/ai-floater/ai-floater-0.6.0.vsix",
+    "vscode-extension/box-editor/box-editor-0.2.0.vsix",
 ]
 CODE_TREES = ["bank", "kb", "assets"]
 DEV_FILES = ["test_prompt.py"]

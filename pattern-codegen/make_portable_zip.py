@@ -18,8 +18,8 @@ ROOT_FILES = [
     "README.txt", "docs/接入规范.md", "docs/使用说明.md", "docs/操作教程.md", "docs/迁移部署文档.md", "docs/复习题速查.txt",
     "VERSION.txt",            # 版本戳：小更新包靠它判断该不该打、打完有没有生效
     # VS Code 扩展：只带打好的 .vsix；源码与 test\ 属于开发件不进包
-    "vscode-extension/ai-floater/ai-floater-0.2.0.vsix",
-    "vscode-extension/box-editor/box-editor-0.1.0.vsix",
+    "vscode-extension/ai-floater/ai-floater-0.6.0.vsix",
+    "vscode-extension/box-editor/box-editor-0.2.0.vsix",
     "一键删除.bat",           # 旧版本被进程占住删不掉时给收件人用（bat 一律转 GBK+CRLF）
     "ai/runtime_config.json",   # 模型目录/设备/显示名；新机器上没装 CUDA 就保持 cpu
 ]
@@ -108,8 +108,8 @@ need = ["pattern-codegen/server.py", "pattern-codegen/retrieval.py", "pattern-co
         "pattern-codegen/box_render.py", "pattern-codegen/mockup_layout.py",
         "pattern-codegen/ai浮窗.pyw", "pattern-codegen/README.txt", "pattern-codegen/接入规范.md",
         "pattern-codegen/bank/bank.jsonl", "pattern-codegen/assets/vue-2.7.16.min.js",
-        "pattern-codegen/vscode-extension/ai-floater/ai-floater-0.2.0.vsix",
-        "pattern-codegen/vscode-extension/box-editor/box-editor-0.1.0.vsix"]
+        "pattern-codegen/vscode-extension/ai-floater/ai-floater-0.6.0.vsix",
+        "pattern-codegen/vscode-extension/box-editor/box-editor-0.2.0.vsix"]
 with zipfile.ZipFile(TMP) as z:
     bad = z.testzip()
     names = set(z.namelist())

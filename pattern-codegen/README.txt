@@ -28,7 +28,7 @@ AI 生成结果标「需人工核验」，请核对后再用。
 二、入口
 ----------------------------------------------------------------
 VS Code 扩展（推荐）
-  安装：code --install-extension "<解压目录>\vscode-extension\ai-floater-0.6.0.vsix"
+  安装：code --install-extension "<解压目录>\vscode-extension\ai-floater\ai-floater-0.6.0.vsix"
   或：扩展图标 → 右上角「…」→ 从 VSIX 安装 → 重载窗口。
   用法：编辑器或资源管理器里右键「AI 浮窗：监听该文件」，或按 Ctrl+Alt+X；
         命令面板搜「AI 浮窗」也可以。支持 .c/.cpp/.html/.htm/.css/.js/.mjs。
@@ -63,7 +63,7 @@ VS2019 外部工具
 
 三之二、装盒模型编辑器（Ctrl+Alt+B）
 ----------------------------------------------------------------
-安装：code --install-extension "<解压目录>\vscode-extension\box-editor\box-editor-0.1.0.vsix"
+安装：code --install-extension "<解压目录>\vscode-extension\box-editor\box-editor-0.2.0.vsix"
       （或 扩展图标 → 右上角「…」→ 从 VSIX 安装… → 选这个文件）
 装完重载窗口，然后按 Ctrl+Alt+B，或命令面板搜「盒模型编辑器」。
 干什么：在 VS Code 面板里摆网页的盒模型 → 存成当前目录的 boxes.json →

@@ -1,8 +1,8 @@
 {
   "name": "ai-floater",
   "displayName": "AI 浮窗（题目→代码）",
-  "description": "右键菜单/快捷键调用本地「题目→代码」AI 浮窗：监听当前 .c/.cpp/.html 文件，按开头注释里的题面自动生成参考代码。",
-  "version": "0.2.0",
+  "description": "右键菜单/快捷键调用本地「题目→代码」AI 浮窗：监听当前 .c/.cpp/.html 文件，按开头注释里的题面自动生成参考代码；离线支持本地图片素材、Vue 2/Vue 3、Vue 3 演示模板、企业门户整站模板（含二手车行业版）和自动替换。",
+  "version": "0.6.0",
   "publisher": "co-yok",
   "engines": {
     "vscode": "^1.74.0"
@@ -12,7 +12,10 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onCommand:aiFloater.open"
+    "onCommand:aiFloater.open",
+    "onLanguage:c",
+    "onCommand:aiFloater.checkC",
+    "onCommand:aiFloater.repairC"
   ],
   "contributes": {
     "commands": [
@@ -20,12 +23,32 @@
         "command": "aiFloater.open",
         "title": "AI 浮窗：监听该文件",
         "category": "AI 浮窗"
+      },
+      {
+        "command": "aiFloater.checkC",
+        "title": "C 语言改错",
+        "category": "AI 浮窗"
+      },
+      {
+        "command": "aiFloater.repairC",
+        "title": "直接改正 C 代码",
+        "category": "AI 浮窗"
       }
     ],
     "keybindings": [
       {
         "command": "aiFloater.open",
         "key": "ctrl+alt+x"
+      },
+      {
+        "command": "aiFloater.checkC",
+        "key": "ctrl+alt+c",
+        "when": "editorTextFocus && editorLangId == c"
+      },
+      {
+        "command": "aiFloater.repairC",
+        "key": "ctrl+alt+r",
+        "when": "editorTextFocus && editorLangId == c"
       }
     ],
     "menus": {
@@ -34,6 +57,16 @@
           "command": "aiFloater.open",
           "when": "resourceExtname == .c || resourceExtname == .cpp || resourceExtname == .html || resourceExtname == .htm || resourceExtname == .css || resourceExtname == .js || resourceExtname == .mjs",
           "group": "navigation@90"
+        },
+        {
+          "command": "aiFloater.checkC",
+          "when": "editorLangId == c",
+          "group": "navigation@91"
+        },
+        {
+          "command": "aiFloater.repairC",
+          "when": "editorLangId == c",
+          "group": "navigation@92"
         }
       ],
       "view/item/context": [
@@ -59,6 +92,17 @@
           "default": "G:\\Tools\\pattern-codegen",
           "scope": "machine",
           "markdownDescription": "「题目→代码」工具目录（须含 `ai浮窗.pyw` 与 `ai\\py312\\pythonw.exe`）。"
+        },
+        "aiFloater.gccPath": {
+          "type": "string",
+          "default": "gcc",
+          "scope": "machine",
+          "description": "GCC 可执行文件路径"
+        },
+        "aiFloater.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存 .c 文件时检查错误"
         }
       }
     }

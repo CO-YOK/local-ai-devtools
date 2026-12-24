@@ -13,6 +13,7 @@ CONTENT_TYPES = """<?xml version="1.0" encoding="utf-8"?>
   <Default Extension=".json" ContentType="application/json"/>
   <Default Extension=".js" ContentType="application/javascript"/>
   <Default Extension=".md" ContentType="text/markdown"/>
+  <Default Extension=".py" ContentType="text/x-python"/>
   <Default Extension=".vsixmanifest" ContentType="text/xml"/>
 </Types>
 """
@@ -46,7 +47,7 @@ MANIFEST = f"""<?xml version="1.0" encoding="utf-8"?>
 with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("[Content_Types].xml", CONTENT_TYPES)
     z.writestr("extension.vsixmanifest", MANIFEST)
-    for f in ("package.json", "extension.js", "README.md"):
+    for f in ("package.json", "extension.js", "checkC.js", "c_repair.py", "README.md"):
         z.write(os.path.join(HERE, f), "extension/" + f)
 
 with zipfile.ZipFile(OUT) as z:

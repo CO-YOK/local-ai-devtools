@@ -2,7 +2,7 @@
 """生成「覆盖式小更新包」：只装代码/文档/数据，不含模型与 Python 运行时（那 947MB 几乎不变）。
 对方机器无论是哪个旧版，跑一次 更新.bat 就对齐到本版本。
 
-产出：G:\\Tools\\pattern-codegen-patch-<版本>.zip
+产出：dist\\pattern-codegen-patch-<版本>.zip
 包内：files/<相对路径>、manifest.json、update.ps1、更新.bat、VERSION.txt
 
 跑法：ai\\py312-cuda\\Scripts\\python.exe make_patch.py [--dev]
@@ -16,7 +16,8 @@ import re
 import sys
 import zipfile
 
-SRC = r"G:\Tools\pattern-codegen"
+from package_files import ROOT, CODE, WEIGHTS, extensions, output
+SRC = str(ROOT)
 # 每机不同、绝不被补丁覆盖：模型、运行时、后端配置（CPU/GPU）、浮窗配置（绑定文件/窗口位置）
 NEVER = {"ai/runtime_config.json", "ai浮窗_config.json"}
 
@@ -28,11 +29,9 @@ CODE_FILES = [
     "启动.bat", "启动浮窗.bat", "启动离线AI.bat", "启动后端.py", "一键删除.bat",
     "README.txt", "docs/接入规范.md", "docs/使用说明.md", "docs/操作教程.md", "docs/迁移部署文档.md",
     "docs/复习题速查.txt", "VERSION.txt",
-    "vscode-extension/ai-floater/ai-floater-0.6.1.vsix",
-    "vscode-extension/box-editor/box-editor-0.2.0.vsix",
 ]
 CODE_TREES = ["bank", "kb", "assets"]
-DEV_FILES = ["test_prompt.py"]
+DEV_FILES = ["test_prompt.py", "test_assist.py", "test_exam_site.py", "test_c_fixed.py"]
 DEV_TREES = ["tests", "tools"]
 
 PS1 = r'''# pattern-codegen updater: backup then overwrite code/docs/data. Never touches ai\model,
@@ -158,20 +157,20 @@ def main():
     files = list(CODE_FILES) + DEV_FILES if dev else list(CODE_FILES)
     trees = list(CODE_TREES) + DEV_TREES if dev else list(CODE_TREES)
 
+    files += CODE + extensions()
     entries = []
     for f in files:
         if f in NEVER:
             continue
         p = os.path.join(SRC, f.replace("/", os.sep))
         if not os.path.isfile(p):
-            print("跳过（不存在）:", f)
-            continue
+            raise FileNotFoundError(p)
         entries.append((f.replace("\\", "/"), p))
     for t in trees:
         for root, dirs, fs in os.walk(os.path.join(SRC, t)):
             dirs[:] = [d for d in dirs if d not in {"__pycache__", "tmp"}]
             for x in fs:
-                if x.endswith(".pyc"):
+                if x.endswith(".pyc") or os.path.splitext(x)[1].lower() in WEIGHTS:
                     continue
                 full = os.path.join(root, x)
                 entries.append((os.path.relpath(full, SRC).replace("\\", "/"), full))
@@ -179,7 +178,7 @@ def main():
     ver = io.open(os.path.join(SRC, "VERSION.txt"), encoding="utf-8").read().splitlines()[0].strip()
     manifest = {"version": ver, "built": __import__("time").strftime("%Y-%m-%d %H:%M"),
                 "files": []}
-    out = os.path.join(os.path.dirname(SRC), "pattern-codegen-patch-%s.zip" % ver)
+    out = output("patch")
     tmp = out + ".part"
     total = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

@@ -13,7 +13,7 @@ import threading
 import subprocess
 import shutil
 from vue_assets import ensure_vue_runtime
-from runtime_settings import backend_python
+from runtime_settings import backend_python, ensure_config
 import difflib
 import assist
 import base64
@@ -667,6 +667,8 @@ def set_runtime_device(device, path=None):
     GPU 环境不存在时直接不写——指到一个不存在的解释器上，后端就连不起来了。
     环境是否存在一律按配置文件所在的项目根判断（传了 path 就不会碰到真实那份）。"""
     p = path or RUNTIME_PATH
+    if not path:
+        ensure_config()
     base = os.path.dirname(os.path.dirname(os.path.abspath(p)))
     try:
         with open(p, encoding="utf-8") as f:
@@ -1872,7 +1874,7 @@ def main():
             if missrow.winfo_manager() == "pack":
                 missrow.pack_forget()
             return
-        lbl_miss.config(text="题面这几条没看到：" + "、".join(state["misses"]))
+        lbl_miss.config(text="检查提示（含代码结构）：" + "、".join(state["misses"]))
         if missrow.winfo_manager() != "pack":
             missrow.pack(fill="x", padx=10, after=lbl_status)
 
@@ -2041,8 +2043,10 @@ def main():
         else:
             lbl_status.config(text="正在根据当前题面生成配套 Vue 3 页面 model.html…", fg="#e8a04c")
 
+        extra = req_box.get("1.0", "end-1c").strip()
         def work():
-            msg, ok = make_companion_page(path)
+            topic = extract_topic(path)[0] if extra else ""
+            msg, ok = make_companion_page(path, (topic+"\n"+extra).strip() if extra else None)
 
             def done():
                 lbl_status.config(text=msg, fg="#7aa56c" if ok else "#e8a04c")
@@ -2081,14 +2085,14 @@ def main():
         for j1, j2 in ranges:
             txt.tag_add("chg", "%d.0" % j1, "%d.end" % j2)
 
-    def wait_server():
+    def wait_server(require_ready=True):
         """检查/重写线程共用的后端拉起；起不来就抛 RuntimeError"""
-        ok, st = server_up()
+        ok, st = server_up(require_ready=require_ready)
         if not ok:
             try_start_server()
             for _ in range(20):
                 time.sleep(1.5)
-                ok, st = server_up()
+                ok, st = server_up(require_ready=require_ready)
                 if ok:
                     break
         if not ok:
@@ -2105,6 +2109,14 @@ def main():
         if is_question(topic):
             lbl_status.config(text="问答的答案没法做编译/题面检查", fg="#e8a04c")
             return
+        if path and mode == "web" and state["style"] == "site":
+            # 配套 Vue 页另验，不把整套试卷作为首页的 Vue 2 约束。
+            import site_template
+            extra = req_box.get("1.0","end-1c").strip()
+            findings = site_template.audit_site(topic+"\n"+extra,code)
+            topic = re.split(r"Vue\s*(?:实现|通过|数据|部分)", topic, maxsplit=1, flags=re.I)[0]+"\n"+extra
+        else:
+            findings = []
         src = ("当前文件 " + os.path.basename(path)) if path else "上次生成结果"
         if not topic:
             src += " · 没找到题面，只查编译/语法"
@@ -2112,7 +2124,7 @@ def main():
 
         def run():
             try:
-                wait_server()
+                wait_server(require_ready=False)
                 watch = cfg.get("watch_file", "")
                 d = call_check(mode, topic, code,
                                files=sibling_files(watch) if mode not in ("c", "qa") else None,
@@ -2124,6 +2136,7 @@ def main():
                 return
 
             def done():
+                d["misses"] = list(dict.fromkeys(findings + d["misses"]))
                 show_misses(d["misses"], d["adds"])
                 show_plan(d.get("plan") or {})
                 tail = ""
@@ -2432,6 +2445,9 @@ def main():
         current = txt.get("1.0","end-1c")
         request = (state.get("topic") or "")+"\n"+req_box.get("1.0","end-1c")
         rows = assist.checklist(request,current)
+        split_vue = state["style"] == "site" and "model.html" in request.lower()
+        if split_vue:
+            rows = [(k,n) for k,n in rows if k not in ("计算属性","双向绑定","列表渲染")]
         notes = ["题面与补充要求"] + ["• "+x for x in assist.split_tasks(request)]
         notes += ["","源码线索（只检查写法，逻辑需核对）"]
         notes += [f"{name}    第 {line} 行" if line else f"{name}    未检出，请核对" for name,line in rows]
@@ -2453,6 +2469,12 @@ def main():
             notes += ["","本轮引用",format_refs(state["refs"])]
         if state["lang"] in ("html","css","js"):
             notes.insert(0, "以下线索来自浮窗内容，尚未运行浏览器。检查磁盘文件会读取已保存版本。\n")
+        if state["lang"] == "html" and state["style"] == "site":
+            from site_template import audit_site
+            findings = audit_site(request, current)
+            if split_vue:
+                notes.append("Vue 指令、计算属性和监听器请在 model.html 单独验收。")
+            notes += ["", "首页静态检查"] + (findings or ["未检出规则内问题，仍需实际点击并检查图片水印"])
         report = "\n".join(notes)
         top,box = review_panel("复核与历史 · "+(os.path.basename(path) or "未绑定"),report)
         bar=tk.Frame(top,bg="#111927")
@@ -3317,4 +3339,3 @@ if __name__ == "__main__":
     else:
         import ctypes.wintypes  # noqa: F401  (hotkey_loop 需要)
         main()
-

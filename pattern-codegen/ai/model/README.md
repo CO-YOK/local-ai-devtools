@@ -5,7 +5,7 @@
 
 ## 要放哪个模型
 
-`ai/runtime_config.json` 的 `name` 字段决定加载哪套权重，默认口径：
+`ai/runtime_config.json` 的 `model_dir` 决定加载目录，`name` 是名称。首次启动后端会从 `ai/runtime_config.example.json` 创建本机配置，默认配置如下：
 
 - HuggingFace repo id：**`Qwen/Qwen2.5-Coder-0.5B-Instruct`**
 - 架构 `Qwen2ForCausalLM`，hidden_size 896、24 层，权重约 **0.94 GB**（bf16）

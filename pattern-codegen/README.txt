@@ -4,11 +4,11 @@ README — 题目→代码 本地 AI 浮窗（版本 v1.0）
 一、快速开始
 ----------------------------------------------------------------
 0. 从 git 仓库克隆的人先补环境，否则第 2 步必然失败：仓库不带 Python 运行时、模型权重和
-   机器配置（`.gitignore` 排掉了 `ai\py312*`、`ai\model\*`、`ai\runtime_config.json` 之外的一切运行件）。
-   a) 建解释器：`ai\py312`（CPU）或 `ai\py312-cuda`（GPU）任选其一；
+   机器配置。ai/model/README.md 和 ai/runtime_config.example.json 由 Git 保留。
+   a) 先准备 ai\py312\python.exe，GPU 用户再配置 ai\py312-cuda；
       依赖 `python -m pip install -r requirements-cpu.txt`，GPU 用 `requirements-cuda.txt`。
    b) 放权重：按 `ai\model\README.md` 下 `Qwen/Qwen2.5-Coder-0.5B-Instruct` 那 7 个文件。
-   c) 写 `ai\runtime_config.json`（字段与取值见 `docs\迁移部署文档.md`）。
+   c) 首次启动后端自动从 ai\runtime_config.example.json 创建 `ai\runtime_config.json`（字段与取值见 `docs\迁移部署文档.md`）。
    当前版本看 `VERSION.txt` 首行，或看浮窗窗口标题（标题会带上版本戳）。
    跑测试：`<你的python> run_tests.py`，原始输出与汇总落 `testlogs\<版本戳>\`。
 1. 完整解压 pattern-codegen 到本地目录（建议短路径，如 D:\Tools\pattern-codegen）。

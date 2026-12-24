@@ -1,8 +1,0 @@
-{
- "python": "ai\\py312-cuda\\Scripts\\python.exe",
- "model_dir": "ai/model",
- "device": "cuda",
- "name": "Qwen2.5-Coder-0.5B-Instruct",
- "python_cpu": "ai/py312/python.exe",
- "python_cuda": "ai/py312-cuda/Scripts/python.exe"
-}

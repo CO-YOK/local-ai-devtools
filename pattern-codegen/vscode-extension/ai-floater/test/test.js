@@ -16,9 +16,14 @@ const TOOL = 'G:\\Tools\\pattern-codegen';
 const ext = require(path.join(__dirname, '..', 'extension.js'));
 let cmdFn;
 ext.activate({ subscriptions: [{ dispose() {} }] });
-// registerCommand 被 stub 记录在 __calls.cmds
-cmdFn = vscode.__calls.cmds[0].fn;
-assert.strictEqual(vscode.__calls.cmds[0].id, 'aiFloater.open');
+// registerCommand 被 stub 记录在 __calls.cmds。0.6.0 起注册顺序是 checkC → repairC → open，
+// 所以按 id 取，别按下标。
+assert.deepStrictEqual(
+  vscode.__calls.cmds.map((c) => c.id).sort(),
+  ['aiFloater.checkC', 'aiFloater.open', 'aiFloater.repairC'],
+  '0.6.0 应注册这三条命令');
+const openCmd = vscode.__calls.cmds.find((c) => c.id === 'aiFloater.open');
+cmdFn = openCmd.fn;
 assert.strictEqual(spawned, null, 'activate 不应启动任何进程');
 
 const uri = (p) => ({ scheme: 'file', fsPath: p });
@@ -76,12 +81,19 @@ function ok(name) { n++; console.log('  ok', n, name); }
   assert.strictEqual(spawned, null);
   ok('untitled -> refused');
 
-  // 6. 工具目录不存在 -> 警告 + 打开设置
+  // 6. 工具目录哪儿都找不到 -> 警告 + 打开设置
+  // 0.6.0 的 resolveToolDir 会依次回退内置候选路径（含 G:\Tools\pattern-codegen），
+  // 只把 aiFloater.toolDir 设成不存在的目录并不会报错，而是改用回退值。
+  // 所以这里临时把 fs.existsSync 全判 false，测的是「连回退候选都不存在」这条分支。
+  const fs = require('fs');
+  const realExistsSync = fs.existsSync;
+  fs.existsSync = () => false;
   spawned = null;
   vscode.__calls.messages.length = 0;
   vscode.__calls.cmds.length = 0;
   vscode.__setToolDir('D:\\nope');
   await cmdFn(uri('G:\\x\\t.c'));
+  fs.existsSync = realExistsSync;
   assert.strictEqual(spawned, null);
   assert.ok(vscode.__calls.messages.some(([k, m]) => k === 'warn' && m.includes('D:\\nope')));
   assert.ok(vscode.__calls.cmds.some(c => Array.isArray(c) && c[1] === 'workbench.action.openSettings' && c[2] === 'aiFloater.toolDir'));

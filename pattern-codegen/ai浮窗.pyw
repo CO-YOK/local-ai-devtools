@@ -33,6 +33,21 @@ except Exception:
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(TOOL_DIR, "ai浮窗_config.json")
 SERVER = "http://127.0.0.1:9431"
+VERSION_STAMP = "2026-12-25.1"   # VERSION.txt 读不到时的兜底；改版本戳时与 VERSION.txt 首行一起改
+
+
+def read_version():
+    """版本口径只有一处：VERSION.txt 首行。打补丁换了 VERSION.txt，标题就跟着变，不用改代码。"""
+
+    try:
+        with io.open(os.path.join(TOOL_DIR, "VERSION.txt"), encoding="utf-8-sig") as fh:
+            v = fh.readline().strip()
+        return v or VERSION_STAMP
+    except Exception:
+        return VERSION_STAMP
+
+
+VERSION = read_version()
 LAST_MODEL = ""          # 后端这次用的是哪条路（模型 / 拼装器 / 效果图版式）
 LAST_FORM = ""           # 后端判成的题型：plain / fill / fix
 LAST_RUN = {}            # 后端这次的运行验收结果
@@ -1220,7 +1235,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     win = tk.Toplevel(root)
-    win.title("AI 参考代码浮窗")
+    win.title("AI 参考代码浮窗 " + VERSION)
     win.attributes("-topmost", True)
     try:
         win.attributes("-alpha", cfg["alpha"])

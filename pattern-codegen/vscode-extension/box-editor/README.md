@@ -12,11 +12,11 @@
 
 1. 打包
 
-   在本目录执行【python build_vsix.py】，得到 `box-editor-0.1.0.vsix`。
+   在本目录执行【python build_vsix.py】，得到 `box-editor-0.2.0.vsix`（版本号取自 package.json）。
 
 2. 安装
 
-   执行【code --install-extension box-editor-0.1.0.vsix】，看到 `successfully installed` 就成了。
+   执行【code --install-extension box-editor-0.2.0.vsix】，看到 `successfully installed` 就成了。
 
 3. 重载窗口
 

@@ -4,23 +4,26 @@
 
 | 子目录 | 扩展 | 命令 ID | 干什么 |
 | --- | --- | --- | --- |
-| `box-editor/` | `co-yok.box-editor` | `boxEditor.open` 等 4 个 | 盒模型编辑器：在面板里摆盒模型、存 `boxes.json`、下 AI 指令、导出 HTML / Vue 网页 |
-| `ai-floater/` | `co-yok.ai-floater` | 右键菜单 + `Ctrl+Alt+X` | AI 浮窗：监听当前 `.c` / `.cpp` / `.html` 文件，按开头注释里的题面生成参考代码 |
+| `box-editor/` | `co-yok.box-editor` 0.2.0 | `boxEditor.open` 等 4 个 | 盒模型编辑器：在面板里摆盒模型、存 `boxes.json`、下 AI 指令、导出 HTML / Vue 网页 |
+| `ai-floater/` | `co-yok.ai-floater` 0.6.0 | 右键菜单 + `Ctrl+Alt+X`；改错 `Ctrl+Alt+C` / 改正 `Ctrl+Alt+R` | AI 浮窗：监听当前 `.c` / `.cpp` / `.html` 文件，按开头注释里的题面生成参考代码；C 文件还能做语法改错与整段改正 |
+
+子目录里的 `package.json` 版本号、`.vsix` 文件名、上表三处必须一致——`.vsix` 名由
+`build_vsix.py` 按 `package.json` 的 `name`+`version` 生成，别手工改成另一个号。
 
 ## 打包与安装
 
 两个扩展都用各自子目录里的 `build_vsix.py` 手工打 OPC zip，**不依赖 npm、不用联网**：
 
 ```
-cd G:\Tools\pattern-codegen\vscode-extension\box-editor
+cd G:\Tools\pattern-codegen-merged\vscode-extension\box-editor
 python build_vsix.py
-code --install-extension box-editor-0.1.0.vsix --force
+code --install-extension box-editor-0.2.0.vsix --force
 ```
 
 ```
-cd G:\Tools\pattern-codegen\vscode-extension\ai-floater
+cd G:\Tools\pattern-codegen-merged\vscode-extension\ai-floater
 python build_vsix.py
-code --install-extension ai-floater-0.2.0.vsix --force
+code --install-extension ai-floater-0.6.0.vsix --force
 ```
 
 装完在 VS Code 里执行一次命令面板 →【Developer: Reload Window】才生效。卸载：`code --uninstall-extension co-yok.box-editor`（或 `co-yok.ai-floater`）。

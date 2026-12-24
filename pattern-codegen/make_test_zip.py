@@ -92,7 +92,7 @@ need = [TOP + "/" + x for x in (
     "ai浮窗.pyw", "README.txt", "VERSION.txt", "test_prompt.py", "make_patch.py",
     "启动.bat", "启动浮窗.bat", "启动离线AI.bat", "启动后端.py", "一键删除.bat",
     "bank/bank.jsonl", "assets/vue-2.7.16.min.js", "assets/vue3.js", "docs/设计文档.md",
-    "vscode-extension/ai-floater-0.6.0.vsix", "demo_exam/t1-fill.c",
+    "vscode-extension/ai-floater/ai-floater-0.6.0.vsix", "demo_exam/t1-fill.c",
     "examples/offline-demo/index.html", "ai/model/README.md", "ai/runtime_config.json",
 )]
 with zipfile.ZipFile(TMP) as z:

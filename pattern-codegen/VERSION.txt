@@ -1,3 +1,71 @@
+2026-12-25.1
+
+本文件是 pattern-codegen 的更新说明，新在上、旧在下。
+首行只写版本戳，别加括号说明——make_patch.py 和补丁包里的 update.ps1 都按「首行 = 版本号」读它，
+用来显示「从 X 更新到 Y」并核对补丁有没有生效。
+当前工作副本：G:\Tools\pattern-codegen-merged（线上目录 G:\Tools\pattern-codegen 仍停在 2026-12-21.4）。
+版本戳同时打 git 标签 pattern-codegen-<版本戳>，浮窗标题也显示同一个号。
+
+2026-12-25.1
+
+只动版本口径与 VS Code 扩展归位，不改生成逻辑：
+
+1. 三处版本口径对齐：VERSION.txt 首行（版本戳）+ git 标签 `pattern-codegen-<版本戳>` +
+   `ai浮窗.pyw` 窗口标题。浮窗启动时读 VERSION.txt 首行，读不到退回代码里的 `VERSION` 常量，
+   标题变成「AI 参考代码浮窗 2026-12-25.1」——装了哪版从界面就能看出，不用再去猜。
+   仓库里已有两笔提交补打标签（按各自树的实际内容命名，不是按当时写着的戳）：
+   `c220e28` → `pattern-codegen-2026-12-23.1`；`5d34e41` → `pattern-codegen-2026-12-24.1`，
+   那笔同步了 12-24 的代码但首行仍写着 2026-12-23.1，标签在这里把它纠正过来。
+2. ai-floater 扩展以 0.6.0 为准。0.6.0 的源码原先只存在于顶层 `vscode-extension/ai-floater-0.6.0.vsix`
+   里（另一台主机的便携包也只给 vsix，本机没有散装源码），而 `vscode-extension/ai-floater/` 子目录
+   还停在旧的 0.2.0 源码，两处编号看着自相矛盾。现已把 0.6.0 解包进子目录
+   （extension.js / checkC.js / c_repair.py / package.json / README.md），恢复 README 约定的
+   「一个扩展一个子目录，源码与 .vsix 同处一地」；顺手删掉被取代的 `ai-floater-0.2.0.vsix` 与
+   `box-editor-0.1.0.vsix`——两者与新版内容不同（md5 与文件数都对不上），是旧构建而不是重复文件。
+   0.6.0 比 0.2.0 多「C 语言改错」「直接改正 C 代码」两条命令（Ctrl+Alt+C / Ctrl+Alt+R）
+   和 aiFloater.gccPath / aiFloater.checkOnSave 两个设置。
+3. `ai-floater/build_vsix.py` 的打包清单补上 checkC.js 与 c_repair.py，Content_Types 补 `.py`；
+   原脚本只打 package.json/extension.js/README.md，直接重打会产出比 0.6.0 少两个文件的包。
+4. 文档与打包脚本里的 vsix 名字/版本随迁：README.txt、vscode-extension/README.md、
+   docs/使用说明.md、make_patch.py、make_portable_zip.py、make_test_zip.py。
+5. 遗留未处理（需要单独拍板）：`vscode-extension/ai-floater/c_repair.py` 是随 0.6.0 打包进来的
+   142 行快照，而工具根目录的同名文件已经长到 153 行、多了「用户中途取消」这条链路
+   （`repair(..., cancelled=)`）。两份命令行入口一致，但内容已经分叉，属真正的重复文件。
+   合并方式二选一：把根目录新版复制进扩展并升 0.6.1 重打（要在 VS Code 里实测改错与取消），
+   或让扩展直接调 `<toolDir>\c_repair.py` 只留一份。本次只做了版本口径归位，没动这条逻辑。
+
+2026-12-24.1
+
+浮窗「网页精简版」+ 后端小整理，改动集中在 ai浮窗.pyw / server.py / retrieval.py 与三个新模块：
+
+1. 新增 `assist.py`：浮窗的离线辅助逻辑收进一处——`read_boxes`（读盒模型 boxes.json，带体积上限）、
+   `clean_ocr`（截屏识别文本里的全角标点与游离空格归一）、`checklist` / `split_tasks`（题面要求清单）、
+   `diff_text`、`repair_c`、`rewrite_risk`（重写前后风险判定）。配套 `test_assist.py`。
+2. 新增 `runtime_settings.py`（读 ai/runtime_config.json 选解释器与设备）和 `vue_assets.py`
+   （随 Vue 页面放置本地运行库，不覆盖同名但内容不同的文件）。原先散在 ai浮窗.pyw / server.py /
+   offline_app.py / 启动后端.py 里的同名私有函数删掉，改为从这两个模块导入。
+3. `retrieval.py`：问答通道按知识点（`concept_ids`）提权重召回，代码题库通道不受影响——
+   同义词只补问答，不降低出码的样例匹配阈值。
+4. `site_template.py` 新增 `exam_brand`：题面里的公司名优先于超链接引号和「例如 XX 公司压缩包」
+   这类占位说法，`vue3_template.py` 与 `box_render.py` 接同一判定；盒模型的导航标签改从题面
+   「导航栏：A、B、C」里取。
+5. `server.py`：`do_rewrite` 多一个 `offset` 入参，`check_js_syntax` 多一个 `standalone` 开关，
+   新增 `simple_return`（不必过模型就能回的状态）。
+6. 浮窗界面：`toggle_advanced` + `refresh_tools(web, lang)` 让工具条按语言显隐（网页题不再出现
+   C 改错按钮，C 题不出现配套页按钮）；透明度从「点击循环」改成滑条 `slide_alpha` / `step_alpha`；
+   新增 `review_panel` / `review_current` / `remember`（人工复核面板与改动留痕）。
+7. 盒模型编辑器升到 0.2.0（extension.js / webview_bridge.js / media/box_editor.html / package.json），
+   产出 `box-editor-0.2.0.vsix`。
+8. 新增 `make_test_zip.py`：打「除模型权重外的全量测试包」，排除规则与 .gitignore 一致，
+   .bat 一律转 GBK+CRLF，包内 ai/runtime_config.json 改 cpu 默认并清掉 watch_file。
+9. 新增 `docs/网页精简版交接测试.md`：端到端验收的任务单。文档记录本轮离线三项
+   （`ui_test.py` / `ai浮窗.pyw --testtopic` / `--testwrite`）已通过并有日志；真后端 + 浏览器 +
+   断网对照的 P0/P1 当时未做，逐例 PASS/FAIL/BLOCKED 由接手方填写。
+
+以下为 2026-12-23.1 及更早的原文：
+
+---
+
 2026-12-23.1（合并副本：2026-12-21.4 + 0.6.0）
 
 本文件位于合并副本 G:\Tools\pattern-codegen-merged（未动线上目录 G:\Tools\pattern-codegen）。

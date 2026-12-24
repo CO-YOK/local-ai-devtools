@@ -521,7 +521,9 @@ def build_vue3_demo_page(topic, assets, files=None):
     topic = str(topic or "")
     assets = _clean_assets(assets)
     files = files or {}
+    from site_template import usable_assets
     brand = _pick_brand(topic)
+    assets = usable_assets(assets,brand,topic)
     logo, banners = _pick_images(assets)
     index_href = "index.html" if _has_file(files, "index.html") else "#"
     has_huyue = "虎跃快客" in (topic + " " + brand)

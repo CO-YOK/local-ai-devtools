@@ -150,6 +150,12 @@ def _clean_brand(raw):
 
 def exam_brand(text):
     """题头公司名优先于超链接引号和压缩包命名示例。"""
+    direct = re.search(r'(?:企业名称|公司名称|品牌名称)\s*[：:]\s*[“「"]?([\w·]{2,32})',text)
+    if direct and not re.search('学号|姓名|例如',direct[1]) and not re.search('改为|改成|替换为',text):
+        return direct[1]
+    heading = re.search(r'(?:企业门户网站|网站首页|企业官网|公司网站)\s*[（(「“]([^()（）”」\n]{2,22})[）)」”]',text)
+    if heading and not re.search('学号|姓名|例如|页面居中|居中显示|效果图|要求|布局',heading[1]) and not re.search('改为|改成|替换为',text):
+        return heading[1].strip()
     if re.search(r'(?:改成|改为|替换为|企业名称[：:]|公司名称[：:]|品牌名称[：:])', text):
         return ''
     m = re.match(r'^\s*(?:请为|为)?([\u4e00-\u9fffA-Za-z0-9·]{2,20}?公司)(?=二手车|网站|官网|[，。；\s]|$)', text)
@@ -368,6 +374,11 @@ def _scan_known_nav(raw, brand):
 
 def _parse_nav(topic, brand, profile=None):
     text = topic if isinstance(topic, str) else ""
+    labels = re.search(r'导航(?:项|栏|菜单)?(?:为)?[：:]\s*([^。；\n]+)',text)
+    if labels:
+        items = [v.strip() for v in re.split('[、，,|]',labels[1]) if v.strip()]
+        if len(items)>=2 and all(len(v)<=16 for v in items):
+            return items
     if profile:
         default_nav = list(profile.get("nav") or _FALLBACK_NAV)
     elif _is_usedcar(text + " " + (brand or "")):
@@ -530,19 +541,22 @@ def _normalize_assets(assets):
                 "bytes": size,
                 "area": width * height if width and height else 0,
                 "is_logo": ("logo" in lower_base) or any(key in lower_base for key in ("标志", "标识")),
-                "is_banner": any(key in lower_stem for key in ("banner", "hero", "slide", "carousel", "slider")),
+                "is_banner": any(key in lower_stem for key in ("banner", "hero", "slide", "carousel", "slider", "轮播", "横幅")),
             })
         except Exception:
             continue
     return result
 
 
-_REFERENCE_IMAGE_WORDS = ("效果图", "参考图", "样图", "示意图", "预览图", "题目要求", "题目截图", "参考效果")
+_REFERENCE_IMAGE_WORDS = ("样稿", "效果图", "参考图", "样图", "示意图", "预览图", "题目要求", "题目截图", "参考效果")
 
 
 def _is_reference_asset(asset, brand):
     """题目效果图/参考图不参与页面配图，避免把整张参考截图贴进网站。"""
-    stem = (asset.get("stem") or "").strip().lower()
+    path = asset.get("path","").replace("\\","/").lower()
+    stem = (asset.get("stem") or path.split("/")[-1].rsplit(".",1)[0]).strip().lower()
+    if re.search(r'(?:^|/)(?:ref(?:erence)?s?|mockups?|screenshots?|参考图|效果图|样稿)(?:[/_. -]|$)',path):
+        return True
     if not stem:
         return False
     if any(word in stem for word in _REFERENCE_IMAGE_WORDS):
@@ -579,7 +593,7 @@ def _pick_hero(assets):
         return (-asset["area"], -asset["w"], -asset["bytes"], asset["path"])
 
     chosen = sorted([a for a in pool if a["is_banner"]], key=desc_key)[:3]
-    if len(chosen) < 3:
+    if not chosen:
         used = {a["path"] for a in chosen}
         landscapes = [
             a for a in pool
@@ -970,7 +984,7 @@ _JS = r"""
       var parts = [];
       for (var pi = 0; pi < values.length; pi++) parts.push((labels[pi] || ('条件' + (pi + 1))) + '：' + values[pi]);
       parts.push((labels[2] || '日期') + '：' + date);
-      setMessage(statusEl, '已收到查询条件：' + parts.join('，') + '（模板演示，未连接查询页面）。', 'is-ok');
+      setMessage(statusEl, '已收到查询条件：' + parts.join('，') + '（仅本地预览，未联网）。', 'is-ok');
     });
   }
 
@@ -984,7 +998,7 @@ _JS = r"""
       if (!email) { setMessage(statusEl, '请先填写邮箱地址。', 'is-error'); if (emailEl) emailEl.focus(); return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setMessage(statusEl, '邮箱格式不正确，请检查后重试。', 'is-error'); if (emailEl) emailEl.focus(); return; }
       if (agreeEl && !agreeEl.checked) { setMessage(statusEl, '请勾选同意接收资讯后再订阅。', 'is-error'); agreeEl.focus(); return; }
-      setMessage(statusEl, '订阅成功（模板演示）：最新资讯将发送至 ' + email + '。', 'is-ok');
+      setMessage(statusEl, '已在本页记录订阅意向，尚未发送邮件：' + email + '。', 'is-ok');
       subscribeForm.reset();
     });
   }
@@ -1450,7 +1464,7 @@ def _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_a
     out.append('<button class="hero-arrow prev" id="heroPrev" type="button" aria-label="上一张幻灯片">‹</button>')
     out.append('<button class="hero-arrow next" id="heroNext" type="button" aria-label="下一张幻灯片">›</button>')
     out.append('<div class="hero-dots" id="heroDots" aria-label="轮播图切换">')
-    for index in range(3):
+    for index in range(len(hero_slides)):
         active = " is-active" if index == 0 else ""
         pressed = "true" if index == 0 else "false"
         out.append(
@@ -1596,7 +1610,6 @@ def _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_a
     out.append('<div class="copyright">')
     out.append('<div class="container">')
     out.append('<p class="copyright-line">© <span id="copyYear">2026</span> ' + brand_e + " 版权所有 · 保留所有权利</p>")
-    out.append(f'<p class="footer-note">{_esc(footer_note)}</p>')
     out.append("</div>")
     out.append("</div>")
     out.append("</footer>")
@@ -1866,7 +1879,6 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
     out.append('<div class="c-container">')
     out.append('<p class="c-copy-title">版权信息</p>')
     out.append(f'<p>© <span id="copyYear">2026</span> {brand_e} 版权所有 · 保留所有权利</p>')
-    out.append(f'<p class="c-note">{_esc(fill(profile["footer_note"]))}</p>')
     out.append("</div>")
     out.append("</footer>")
     out.append("<script>")
@@ -1896,12 +1908,115 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
 
 
 def exam_links(text):
+    """有配套目标时同窗口打开，否则按原页刷新。"""
     rules = {}
-    if 'model.html' in text.lower():
-        for label, mode in re.findall(r'[“「"]([^”」"\n]{1,16})[”」"]\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页|空链接)', text):
-            rules[label] = ('#' if mode == '空链接' else 'model.html',
-                            ' target="_blank" rel="noopener"' if mode == '新窗口' else '')
+    paired = bool(re.search(r'\bmodel\.html\b', text, re.I))
+    pattern = r'(?:[“「"『]([^”」"』\n]{1,16})[”」"』]|(?:^|[；;，。\n])\s*([\w·]{2,10}?))\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页|当前窗口|空链接)'
+    for m in re.finditer(pattern, text):
+        label, mode = m[1] or m[2], m[3]
+        if mode == '空链接':
+            rule = '#', ''
+        elif mode == '新窗口':
+            rule = 'model.html', ' target="_blank" rel="noopener"'
+        elif mode == '刷新当前' and not paired:
+            rule = '', ''
+        else:
+            rule = 'model.html', ' target="_self"'
+        rules[label] = rule
     return rules
+
+
+def usable_assets(assets, brand, text):
+    # 题面可以写“排除图片：banner1.jpg、demo.png。”，不改原文件。
+    excluded = set()
+    for line in re.findall(r'(?:排除图片|排除素材|禁用图片)[：:]([^。；\n]+)', text):
+        excluded.update(x.strip().lower() for x in re.split('[、，,]', line))
+    return [a for a in assets if not _is_reference_asset(a, brand)
+            and a['path'].lower().split('/')[-1] not in excluded]
+
+
+def finish_page(result, text, assets):
+    page, notes = result
+    styles = []
+    width = re.search(r'(?:版心|页面宽度|网页宽度)[宽度为：:\s]*(\d{3,4})', text)
+    if width and 640 <= int(width[1]) <= 1920:
+        styles.append('.container,.c-container{max-width:%dpx}' % int(width[1]))
+    hover = re.search(r'(?:hover|悬停|移入)[^。；\n]{0,12}?([红蓝紫绿])色', text, re.I)
+    if hover:
+        color = {'红':'#d71920','紫':'#7b3db9','蓝':'#005cce','绿':'#087842'}[hover[1]]
+        styles.append('.c-nav a:hover,.main-nav a:hover{color:%s}' % color)
+    if '滚动图片' in text or '图片滚动' in text:
+        pool = [a for a in assets if not a['is_logo'] and not a['is_banner']]
+        if len(pool)<2:
+            pool = [a for a in assets if not a['is_logo']]
+        if len(pool)>=2:
+            pictures = ''.join(_img_tag(a, '展示图片%d' % (i+1)) for i,a in enumerate(pool[:8]))
+            row = '<div class="gallery-set">'+pictures+'</div>'
+            strip = ('<section class="gallery-window" aria-label="滚动图片" tabindex="0">'
+                     '<div class="gallery-track">'+row+row.replace('<div ', '<div aria-hidden="true" ',1)+'</div></section>')
+            page = page.replace('<footer ', strip+'\n<footer ', 1)
+            styles.append("""
+.gallery-window{overflow:hidden;margin:12px auto;max-width:100%}
+.gallery-track{display:flex;width:max-content;animation:galleryMove 24s linear infinite}
+.gallery-set{display:flex;min-width:100vw;justify-content:space-around;gap:12px;padding-right:12px}
+.gallery-set img{height:104px;width:auto;max-width:320px;object-fit:contain}
+.gallery-window:hover .gallery-track,.gallery-window:focus .gallery-track{animation-play-state:paused}
+@keyframes galleryMove{to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.gallery-track{animation:none}.gallery-window{overflow-x:auto}}
+""")
+        else:
+            notes.append('滚动图片需要至少两张可用素材')
+    return page.replace('</style>', '\n'.join(styles)+'\n</style>', 1), notes
+
+
+def audit_site(text, code):
+    """仅静态验收，忽略题面注释和脚本中的示例字符串。"""
+    from html.parser import HTMLParser
+    class ReadPage(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.nav = False
+            self.link = None
+            self.links, self.images, self.title = {}, [], []
+            self.in_title = False
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == 'title': self.in_title = True
+            if tag == 'nav': self.nav = True
+            if tag == 'a' and self.nav: self.link, self.label = a, []
+            if tag == 'img': self.images.append(a.get('src') or '')
+        def handle_data(self, data):
+            if self.link is not None: self.label.append(data)
+            if self.in_title: self.title.append(data)
+        def handle_endtag(self, tag):
+            if tag == 'title': self.in_title = False
+            if tag == 'nav': self.nav = False
+            if tag == 'a' and self.link is not None:
+                self.links[''.join(self.label).strip()] = self.link
+                self.link = None
+    page = ReadPage()
+    page.feed(code)
+    errors = []
+    brand = _extract_brand(text)
+    if brand == '企业名称待确认' or (brand == _FALLBACK_BRAND and '企业门户' in text):
+        errors.append('企业名称待确认，请补充企业名称')
+    elif brand != _FALLBACK_BRAND and brand not in ''.join(page.title):
+        errors.append('标题未包含企业名称：'+brand)
+    for label, (href, attrs) in exam_links(text).items():
+        a = page.links.get(label, {})
+        if a.get('href') != href or a.get('target','_self') != ('_blank' if '_blank' in attrs else '_self'):
+            errors.append('核对导航目标和打开方式：'+label)
+    for src in page.images:
+        if _is_reference_asset({'path':src},brand):
+            errors.append('页面引用参考图：'+src)
+    if re.search('图片滚动|滚动图片',text):
+        clean = re.sub(r'<!--.*?-->', '', code, flags=re.S)
+        if not (re.search(r'class="gallery-track".*?<img\b',clean,re.S)
+                and re.search(r'\.gallery-track\s*\{[^}]*animation:\s*galleryMove',clean)
+                and '@keyframes galleryMove' in clean):
+            errors.append('未确认独立图片滚动，请在浏览器核对')
+    return errors
+
 
 
 def build_site_page(topic, assets, files=None):
@@ -1930,15 +2045,19 @@ def build_site_page(topic, assets, files=None):
     new_window = _wants_new_window(text)
     model_exists = _has_model_page(files)
 
-    valid_assets = [asset for asset in _normalize_assets(assets) if not _is_reference_asset(asset, brand)]
+    valid_assets = usable_assets(_normalize_assets(assets),brand,text)
+    preferred = re.search(r'(?:指定轮播|指定横幅|指定Banner)[：:]([^。；\n]+)',text,re.I)
+    picks = [x.strip().lower() for x in re.split('[、，,]',preferred[1])] if preferred else []
+    explicit = [a for n in picks for a in valid_assets if a['basename'].lower()==n and not a['is_logo']]
     logo = _pick_logo(valid_assets)
-    hero_slides = _pick_hero(valid_assets)
+    hero_slides = [{"image":a} for a in explicit[:3]] if preferred else _pick_hero(valid_assets)
+    if not hero_slides: hero_slides = [{"image":None}]
     hero_assets = [slide["image"] for slide in hero_slides if slide["image"]]
     promo_assets, promo_count = _pick_promos(valid_assets, hero_assets)
 
     industry = "usedcar" if usedcar else "general"
     if profile and (profile["id"] == "group"
                     or re.search(r"经典门户|经典三栏|三栏门户|经典企业|效果图", text or "")):
-        return _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_assets, profile, text)
-    return _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_assets, promo_count,
-                       cities=_pick_cities(text, brand, profile), industry=industry, profile=profile, rules=exam_links(text))
+        return finish_page(_build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_assets, profile, text), text, valid_assets)
+    return finish_page(_build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_assets, promo_count,
+                       cities=_pick_cities(text, brand, profile), industry=industry, profile=profile, rules=exam_links(text)), text, valid_assets)

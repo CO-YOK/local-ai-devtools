@@ -159,6 +159,8 @@ class _Ctx(object):
             items = [n.strip() for n in re.split('[、，,|]', labels[1]) if n.strip()]
             if len(items) >= 2 and all(len(n) <= 16 for n in items):
                 self.nav_items, self.nav_explicit = items, True
+        from site_template import exam_links
+        self.rules = exam_links(topic or "")
         self.nav_newwin, self.nav_reload = assembler._special_links(topic)[1:]
         self.nav_used = False
         self.search_used = False
@@ -166,6 +168,9 @@ class _Ctx(object):
 
     def nav_link(self, name):
         """按题面要求给 (href, target)：空链接 / 新窗口 / 刷新当前页"""
+        if name in self.rules:
+            href, attrs = self.rules[name]
+            return href, "_blank" if "_blank" in attrs else "_self"
         if name and name == self.nav_newwin:
             return self.model or "#", "_blank"
         if name and name == self.nav_reload:
@@ -175,7 +180,7 @@ class _Ctx(object):
     def nav_links(self):
         """Vue 用：只把有特殊要求的导航项写成映射，其余走默认空链接"""
         out = {}
-        for name in (self.nav_newwin, self.nav_reload):
+        for name in (self.nav_newwin, self.nav_reload, *self.rules):
             if name:
                 href, target = self.nav_link(name)
                 out[name] = {"href": href, "target": target}

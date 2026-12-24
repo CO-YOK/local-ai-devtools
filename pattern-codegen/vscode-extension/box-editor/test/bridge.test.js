@@ -182,10 +182,22 @@ async function main() {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'box_edge_'));
     let dom = '';
     try {
-        dom = await runEdge([
-            '--headless=new', '--disable-gpu', '--no-first-run', '--dump-dom',
-            '--virtual-time-budget=25000', '--user-data-dir=' + profile, url
-        ], 120000);
+        let chromium;
+        try { ({chromium} = require('playwright-core')); } catch {}
+        if (!chromium) {
+            dom = await runEdge([
+                '--headless=new', '--disable-gpu', '--no-first-run', '--dump-dom',
+                '--virtual-time-budget=25000', '--user-data-dir=' + profile, url
+            ], 120000);
+        } else {
+            const browser = await chromium.launch({channel:'msedge'});
+            try {
+                const page = await browser.newPage();
+                await page.goto(url);
+                await page.waitForSelector('#__result',{state:'attached',timeout:30000});
+                dom = await page.content();
+            } finally { await browser.close(); }
+        }
     } finally {
         server.close();
     }

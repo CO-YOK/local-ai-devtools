@@ -788,8 +788,8 @@ def vc_env():
                 continue
             probe = os.path.join(AI_TMP, "vc_probe.bat")
             try:
-                io.open(probe, "w", encoding="gbk", newline="\r\n").write(
-                    "@echo off\r\ncall \"%s\" >nul\r\nset\r\n" % bat)
+                with io.open(probe, "w", encoding="gbk", newline="\r\n") as stream:
+                    stream.write('@echo off\ncall "%s" >nul\nset\n' % bat)
                 r = subprocess.run(["cmd", "/c", probe], capture_output=True, text=True,
                                    timeout=180, encoding="gbk", errors="replace")
             except Exception:
@@ -1123,25 +1123,6 @@ def build_c(code, ext=".c", stdin=None):
                     input=code.encode("utf8"), capture_output=True, timeout=15,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except subprocess.TimeoutExpired:
-                return "timeout", [], []
-            except OSError:
-                return "off", [], []
-            diagnostics = result.stderr.decode("utf8", "replace").splitlines()
-            diagnostics = [line for line in diagnostics if line.strip()]
-            errors = [line for line in diagnostics if re.search(r"\b(error|fatal error):", line)]
-            warnings = [line for line in diagnostics if re.search(r"\bwarning:", line)]
-            if result.returncode:
-                return "error", (errors or diagnostics or ["GCC 语法检查失败"])[:4], warnings[:4]
-            if warnings:
-                return "warning", [], warnings[:4]
-            return "ok", [], []
-        gcc = shutil.which("gcc") if ext == ".c" else None
-        if gcc:
-            try:
-                result = subprocess.run([gcc, "-std=c11", "-Wall", "-Wextra", "-fsyntax-only", "-x", "c", "-"],
-                    input=code.encode("utf8"), capture_output=True, timeout=15,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            except subprocess.TimeoutExpired:
                 return "timeout", [], [], "skip", ""
             except OSError:
                 return "off", [], [], "skip", ""
@@ -1158,7 +1139,8 @@ def build_c(code, ext=".c", stdin=None):
     d = os.path.join(AI_TMP, "cc%d" % int(time.time() * 1000))
     os.makedirs(d, exist_ok=True)
     src = os.path.join(d, "prog" + ext)
-    io.open(src, "w", encoding="gbk", newline="\r\n").write(code + "\n")
+    with io.open(src, "w", encoding="gbk", newline="\r\n") as stream:
+        stream.write(code + "\n")
     try:
         r = subprocess.run([_VC["cl"] or "cl", "/nologo", "/W3", "/Fc" + os.path.join(d, "cl.txt"),
                             "/Fo" + os.path.join(d, "prog.obj"),
@@ -1277,11 +1259,14 @@ def topic_hints(mode, text):
 
 
 def class_names_from_js(text):
-    """JS 里 classList.toggle/add/remove/contains 用到的类名（只看含 classList 的行，少误报）"""
+    """仅采集实际传给 classList 的字符串，兼容压缩后的单行脚本。"""
     names = set()
-    for line in text.splitlines():
-        if "classList" in line:
-            names.update(re.findall(r"[\"']([A-Za-z][\w-]{2,})[\"']", line))
+    for method, args in re.findall(r'\bclassList\s*\.\s*(add|remove|toggle|contains|replace)\s*\(([^)]*)\)', text):
+        values = args.split(",")
+        for value in values[:1] if method in ("toggle","contains") else values:
+            match = re.fullmatch(r"""\s*(['"])([a-zA-Z_][\w-]*)\1\s*""",value)
+            if match:
+                names.add(match[2])
     return names
 
 
@@ -2038,6 +2023,11 @@ def check_code(mode, topic, code):
                 or re.search(r"\b(?:max|min)\s*=", code)) and not re.search("最大|最小|最值", topic):
             miss.append("生成警告：求和题出现最值函数，请核对累加逻辑")
     for k, pat, need, label in CHECKS:
+        if label.startswith("刷新当前页") and "model.html" in topic.lower():
+            from site_template import exam_links
+            if any(href == "model.html" and "_self" in attrs for href,attrs in exam_links(topic).values()):
+                if re.search(r"""href\s*=\s*["']model\.html["']""",code,re.I):
+                    continue  # 具体导航项的目标和窗口另由 audit_site 逐个验证
         if k == _mode_key(mode) and re.search(pat, topic) and not re.search(need, code, re.I):
             miss.append(label)
     for k, pat, bad, unless, label in FORBID:
@@ -2844,6 +2834,9 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
     misses = _dedup(js_miss + check_code(mode, text, code) + img_miss
                     + check_cross(mode, code, files, names)
                     + check_asset_usage(mode, text, code, assets))[:4]
+    if mode in WEBISH and ('class="c-nav"' in code or 'class="main-nav"' in code):
+        from site_template import audit_site
+        misses = _dedup(audit_site(text, code) + misses)
     plan = {}
     if mode == "web_split":
         amiss, plan = check_anchors(text, code)
@@ -2854,7 +2847,8 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
     run = {"state": "skip", "stdout": "", "expected": "", "missing": [], "key": "", "match": None}
     if mode == "c":
         # 注入命中的前二条里若没有带期望输出的，就再按全库找一次：判分能力不该被注入预算卡掉
-        key = answer_key(refs)
+        fixed = fixed_c_task(text.split(RETRY_NOTE, 1)[0])
+        key = {"id": "prompt-" + fixed[0], "expected": fixed[1]} if fixed else answer_key(refs)
         if not (key or {}).get("expected"):
             key = sample_anchor(text) or key
         fed = bool((key or {}).get("input"))
@@ -2874,7 +2868,7 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
         run = {"state": rstate, "stdout": rout[:600], "key": (key or {}).get("id") or "",
                "expected": ((key or {}).get("expected") or "")[:300], "missing": [], "match": None}
         if rstate in ("ok", "fail") and run["expected"]:
-            same, miss_lines = out_match(rout, key["expected"])
+            same, miss_lines = fixed_c_match(fixed, rout) if fixed else out_match(rout, key["expected"])
             run["match"], run["missing"] = same, miss_lines
         # ①A: 只有编译错误算"必须重跑"的漏项; 警告照样摆出来给人看, 但用「编译警告：」前缀标开,
         #     retry_text 见到这个前缀就跳过 —— 免得为一条 C4244 白等一整轮。
@@ -2887,14 +2881,22 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
                 misses.insert(0, "生成警告：调用了一个没定义的函数（链接失败），要么补上函数体要么别调")
             else:
                 misses.insert(0, "编译不过：" + re.sub(r"^.*?\((\d+)\):\s*", r"第\1行 ", errs[0])[:90])
-        elif rstate == "timeout" and (fed or not re.search(r"\bscanf", code)):
+        elif rstate == "timeout" and (fixed or fed or not re.search(r"\bscanf", code)):
             # 只在"喂了样例还跑不完"或"压根不读输入却跑不完"时报，
             # 否则空 stdin 撞到 EOF 循环的误报会把人带去改一个没坏的地方
             misses.insert(0, "生成警告：程序能编译但没在限时内跑完（死循环或在等输入）")
         elif rstate == "crash":
             misses.insert(0, "生成警告：程序运行崩了")
+        elif rstate == "fail" and (fixed or fed or expected_body):
+            misses.insert(0, "生成警告：程序在题目指定条件下返回非零退出码，请检查输入和退出条件")
         elif run["match"] is False:
             misses.insert(0, "生成警告：运行输出和参考答案不一致")
+        if fixed:
+            source = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', "", code, flags=re.S)
+            if re.search(r"\b(?:scanf(?:_s)?|getchar|gets(?:_s)?)\s*\(|\bfgets\s*\([^;]*\bstdin\b", source):
+                misses.insert(0, "生成警告：题面已给定输出或行数，程序却额外读取键盘输入")
+            if rstate == "skip" and st != "error":
+                misses.insert(0, "未验证：程序未运行，无法确认题目指定的输出")
     return misses, comp, run, plan, form
 
 
@@ -3048,12 +3050,58 @@ def simple_return(mode, text):
     return src[:match.start(3)] + a + " " + ops[0] + " " + b + src[match.end(3):]
 
 
+def fixed_c_task(text):
+    """仅认完整的固定输出指令。带输入、算法、填空等追加条件的题照旧走原流程。"""
+    prompt = text.strip()
+    action = r"(?:请\s*)?(?:用\s*C\s*语言\s*)?(?:只|仅)?(?:输出|打印)\s*[：:]?\s*"
+    tri = re.fullmatch(action + r"([1-9]\d?)\s*行(?:的)?直角三角形[。]?", prompt)
+    if tri:
+        n = int(tri[1])
+        return "triangle", "\n".join("*" * i for i in range(1, n + 1))
+    m = re.fullmatch(action + r'(?:字符串\s*)?(?:"([^"\r\n]{1,80})"|“([^”\r\n]{1,80})”|'
+                     r'([A-Za-z0-9][A-Za-z0-9 ,.!_-]{0,80}?))(?:的完整程序)?[。]?', prompt)
+    if not m:
+        return None
+    value = next(v for v in m.groups() if v is not None).strip()
+    if not value or not value.isprintable():
+        return None
+    # 单个变量、表达式和数列不能凭「输出」两个字当作常量答案。
+    if m[3] and not re.search("只输出|仅输出|字符串", prompt):
+        if not re.fullmatch(r"[A-Za-z]{2,}(?:[, ]+[\w]+)*[.!]?|[0-9]+", value):
+            return None
+    try:
+        value.encode("gbk")
+    except UnicodeEncodeError:
+        return None
+    return "literal", value
+
+
 def fixed_output(mode, text):
-    if mode != "c":
-        return
-    m = re.fullmatch(r'(?:用C语言)?只输出\s*([A-Za-z0-9][A-Za-z0-9 ,.!_-]{0,80}?)(?:的完整程序)?[。]?\s*', text.strip())
-    if m:
-        return '#include <stdio.h>\nint main(void) {\n    puts("' + m[1].rstrip() + '");\n    return 0;\n}'
+    task = fixed_c_task(text) if mode == "c" else None
+    if not task:
+        return None
+    kind, value = task
+    if kind == "triangle":
+        n = len(value.splitlines())
+        body = (f"    for (int i = 1; i <= {n}; ++i) {{\n"
+                "        for (int j = 0; j < i; ++j) {\n"
+                "            putchar('*');\n"
+                "        }\n"
+                "        putchar('\\n');\n"
+                "    }")
+    else:
+        body = '    puts(' + json.dumps(value, ensure_ascii=False) + ');'
+    return '#include <stdio.h>\nint main(void) {\n' + body + '\n    return 0;\n}'
+
+
+def fixed_c_match(task, output):
+    kind, expected = task
+    actual = output.strip()
+    if kind == "triangle":
+        actual = re.sub(r"[ \t]", "", actual)
+    # 普通输出题的题库判分会忽略换行且允许额外提示语，此处要求整份输出吻合。
+    return (True, []) if actual == expected else (False, [expected[:300]])
+
 
 def ensure_box_runtime(boxspec, used):
     """盒模型渲染出 vue 页时，把 Vue 运行库拷到 boxes.json 同目录，省得导出后再手动放文件"""
@@ -3105,14 +3153,14 @@ def _qa_drill_result(text, emit=None):
 def site_result(text, files=None, assets=None):
     """企业门户模板：不走 0.5B 模型，直接由内置模板按题面/素材生成完整首页。
     结构和素材由模板保证，所以速度快、质量稳定；文案是示例，浮窗仍会当成网页结果展示并允许回写。"""
-    from site_template import build_site_page
+    from site_template import build_site_page, audit_site
     t0 = time.time()
     code, notes = build_site_page(text, clean_assets(assets), files or {})
     LAST_WEB.update({"code": code, "mode": "site", "ts": time.time(),
                      "assets": clean_assets(assets)})
     return {"ok": True, "code": code, "latency_s": round(time.time() - t0, 2),
             "model": "企业门户模板", "kind": "template", "truncated": False, "cancelled": False,
-            "misses": [], "adds": {}, "hints": 0, "plan": {},
+            "misses": audit_site(text, code), "adds": {}, "hints": 0, "plan": {},
             "compile": {"state": "skip", "errors": [], "warnings": []},
             "segments": 1, "refs": [], "notes": notes or []}
 

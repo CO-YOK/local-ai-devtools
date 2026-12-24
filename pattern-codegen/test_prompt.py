@@ -1022,7 +1022,7 @@ has("企业模板解析出全部 8 个导航项",
         ["首页", "关于虎跃", "企业文化", "虎跃资讯", "出行咨询", "服务网络", "旅客中心", "会员中心"]))
 has("企业模板链接规则正确",
     'href="model.html" target="_blank" rel="noopener">出行咨询</a>' in SITE_CODE
-    and 'href="model.html">旅客中心</a>' in SITE_CODE)
+    and 'href="">旅客中心</a>' in SITE_CODE)
 has("企业模板有轮播、滚动文字、查询表单和订阅表单",
     all(x in SITE_CODE for x in ['id="hero"', 'id="heroDots"', 'id="heroPause"',
                                  "roll-track", 'id="queryForm"', 'id="subscribeForm"'])
@@ -1171,5 +1171,7 @@ stream_site = sv.do_generate_stream("site", SITE_TOPIC, pieces.append, {"model.h
 has("流式接口也支持企业模板", stream_site["kind"] == "template"
     and pieces and pieces[0] == stream_site["code"])
 
+has("压缩脚本仅检查 classList 的参数", sv.class_names_from_js("byId('classicSearch');a.classList.toggle('is-active',ok);b.classList.add('new','x')")=={'is-active','new','x'})
+has("指定配套页的同窗口跳转不误报刷新", not any("刷新当前页" in m for m in sv.check_code("web",'“联系我们”为刷新当前页面打开；已给 model.html','<nav><a href="model.html" target="_self">联系我们</a></nav>')))
 print("=== %s ===" % ("全部通过" if not nfail else "%d 条失败" % nfail))
 sys.exit(1 if nfail else 0)

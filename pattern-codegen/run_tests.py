@@ -44,6 +44,9 @@ def suites():
     out = [
         ("prompt", "后端规则回归（提示词/验收/题型，含真调 cl 的几条）",
          py("test_prompt.py"), sys.executable, "FAIL"),
+        ("exam_site", "企业站题面与素材回归", py("test_exam_site.py"), sys.executable, "FAIL"),
+        ("c_fixed", "C 固定输出与直角三角形（无 MSVC 时跳过真编译用例）",
+         py("test_c_fixed.py"), sys.executable, "FAIL"),
         ("assist", "浮窗离线辅助逻辑单测（assist.py / retrieval.py）",
          py("-m", "unittest", "-v", "test_assist.py"), sys.executable, "FAIL"),
     ]
@@ -130,7 +133,7 @@ def main():
         with io.open(os.path.join(outdir, name + ".txt"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("$ %s\n$ cwd=%s\n$ exit=%d  %.1fs\n\n" % (" ".join(cmd), ROOT, code, dur))
             fh.write(text)
-        state = "PASS" if code == 0 else ("SKIP" if miss == "SKIP" else "FAIL")
+        state = "PASS" if code == 0 else "FAIL"
         if code != 0 and state == "FAIL":
             failed.append(key)
         tail = next((l.strip() for l in reversed(text.strip().split("\n")) if l.strip()), "")

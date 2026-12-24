@@ -1,0 +1,20 @@
+$ C:\Program Files\nodejs\node.EXE vscode-extension\box-editor\test\extension.test.js
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.4s
+
+PASS 注册了 4 个命令
+PASS 建了面板并写进页面
+PASS 目录记进了设置
+PASS 读取空目录回 empty
+PASS 保存落盘
+PASS 三层被拒
+PASS AI 走扩展端转发
+PASS 后端没开时明说
+PASS 导出前向页面要规格
+PASS 导出写出了网页文件
+PASS 导出后在编辑器里打开
+PASS 导出 JSON 存成文件
+PASS 重复打开复用面板
+PASS 后端已在跑时只提示
+PASS 关掉后重开是新面板
+合计 15 项，失败 0 项

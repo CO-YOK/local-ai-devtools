@@ -1,0 +1,42 @@
+# 行尾与二进制口径
+#
+# 本机 git 的 core.autocrlf=true（来自 C:\Program Files\Git\etc\gitconfig），文本文件本来就是
+# 「索引存 LF、检出转 CRLF」。这里的 `* text=auto` 只是把这个现状钉死，换到没配 autocrlf 的
+# 机器上行为也一致。真正需要显式声明的是下面这些不能被改字节的文件。
+#
+# 放在仓库根目录（local-ai-devtools/.gitattributes），管全仓库。
+
+* text=auto
+
+# 含中文的 .bat 必须是 GBK + CRLF 的原始字节：cmd 按系统 ANSI 代码页解析批处理，
+# 存成 UTF-8 会吞掉换行导致整条脚本静默不执行，存成 LF 则中文文件名参数解析成乱码。
+# 这些文件由 make_*.py 的 bat_bytes() 产出，git 一律按字节存。
+*.bat  -text
+*.cmd  -text
+
+# PowerShell 脚本：含中文的那份必须带 UTF-8 BOM（PS 5.1 读无 BOM 的中文脚本直接 ParserError，
+# 报的还是「文档已损坏」这种误导性错误），BOM 与前几个字节要原样保住。
+*.ps1  -text
+
+# 打包产物与二进制资产
+*.vsix -text
+*.zip  -text
+*.pdf  -text
+*.png  -text
+*.jpg  -text
+*.jpeg -text
+*.gif  -text
+*.ico  -text
+*.psd  -text
+*.ttf  -text
+*.woff -text
+*.woff2 -text
+
+# 模型权重与缓存：.gitignore 已排除，这里再兜一层，防止有人 -f 加进来被行尾转换改坏
+*.safetensors -text
+*.bin  -text
+*.pt   -text
+*.pth  -text
+*.gguf -text
+*.onnx -text
+*.pyc  -text

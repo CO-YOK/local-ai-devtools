@@ -1,0 +1,13 @@
+$ C:\Program Files\nodejs\node.EXE vscode-extension\ai-floater\test\test.js
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.1s
+
+  ok 1 editor/context .c -> spawn pythonw ai浮窗.pyw <file>, detached
+  ok 2 palette/keybinding -> falls back to active editor, dirty hint shown
+  ok 3 view/item/context .cpp -> spawn, no dirty hint
+  ok 4 .css / .js -> spawn, no message
+  ok 5 .py -> refused with info message
+  ok 6 untitled -> refused
+  ok 7 missing toolDir -> warning + open settings
+
+ALL 7 PASS

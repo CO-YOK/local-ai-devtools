@@ -1,0 +1,6 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe ai浮窗.pyw --testrefs
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.2s
+
+   分组与缺字段容错 OK
+--- 引用面板格式 PASS ---

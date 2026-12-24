@@ -1,0 +1,16 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe -m unittest -v test_assist.py
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.3s
+
+test_boxes (test_assist.TestAssist.test_boxes) ... ok
+test_diff (test_assist.TestAssist.test_diff) ... ok
+test_ocr (test_assist.TestAssist.test_ocr) ... ok
+test_plan (test_assist.TestAssist.test_plan) ... ok
+test_repair_failure (test_assist.TestAssist.test_repair_failure) ... ok
+test_retrieval (test_assist.TestAssist.test_retrieval) ... ok
+test_risk (test_assist.TestAssist.test_risk) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.162s
+
+OK

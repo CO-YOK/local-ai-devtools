@@ -2,7 +2,7 @@
   "name": "ai-floater",
   "displayName": "AI 浮窗（题目→代码）",
   "description": "右键菜单/快捷键调用本地「题目→代码」AI 浮窗：监听当前 .c/.cpp/.html 文件，按开头注释里的题面自动生成参考代码；离线支持本地图片素材、Vue 2/Vue 3、Vue 3 演示模板、企业门户整站模板（含二手车行业版）和自动替换。",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "co-yok",
   "engines": {
     "vscode": "^1.74.0"
@@ -89,7 +89,7 @@
       "properties": {
         "aiFloater.toolDir": {
           "type": "string",
-          "default": "G:\\Tools\\pattern-codegen",
+          "default": "G:\\Tools\\pattern-codegen-merged",
           "scope": "machine",
           "markdownDescription": "「题目→代码」工具目录（须含 `ai浮窗.pyw` 与 `ai\\py312\\pythonw.exe`）。"
         },

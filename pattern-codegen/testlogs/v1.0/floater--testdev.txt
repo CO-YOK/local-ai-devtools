@@ -1,0 +1,11 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe ai浮窗.pyw --testdev
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.2s
+
+PASS 没 CUDA 环境时拒绝
+PASS 配置没被改坏
+PASS 有环境后写入 device/python
+PASS 模型字段保留
+PASS 切回 CPU
+PASS dev_label 映射
+--- 设备切换 PASS ---

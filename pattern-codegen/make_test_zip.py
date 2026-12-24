@@ -92,14 +92,14 @@ need = [TOP + "/" + x for x in (
     "ai浮窗.pyw", "README.txt", "VERSION.txt", "test_prompt.py", "make_patch.py",
     "启动.bat", "启动浮窗.bat", "启动离线AI.bat", "启动后端.py", "一键删除.bat",
     "bank/bank.jsonl", "assets/vue-2.7.16.min.js", "assets/vue3.js", "docs/设计文档.md",
-    "vscode-extension/ai-floater/ai-floater-0.6.0.vsix", "demo_exam/t1-fill.c",
+    "vscode-extension/ai-floater/ai-floater-0.6.1.vsix", "demo_exam/t1-fill.c",
     "examples/offline-demo/index.html", "ai/model/README.md", "ai/runtime_config.json",
 )]
 with zipfile.ZipFile(TMP) as z:
     bad = z.testzip()
     names = set(z.namelist())
 missing = [p for p in need if p not in names] if bad is None else ["testzip FAIL: " + str(bad)]
-for prefix, least in ((TOP + "/kb/", 1), (TOP + "/tests/fixtures/", 1), (TOP + "/reports/", 1),
+for prefix, least in ((TOP + "/kb/", 1), (TOP + "/tests/fixtures/", 1), (TOP + "/testlogs/", 1),
                       (TOP + "/tools/", 1), (TOP + "/vscode-extension/box-editor/", 1)):
     cnt = sum(1 for x in names if x.startswith(prefix))
     if cnt < least:

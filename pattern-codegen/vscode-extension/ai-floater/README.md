@@ -36,7 +36,7 @@
 ## 安装
 
 ```
-code --install-extension ai-floater-0.6.0.vsix
+code --install-extension ai-floater-0.6.1.vsix
 ```
 
 装完重新加载窗口（命令面板 → Developer: Reload Window）。卸载：`code --uninstall-extension co-yok.ai-floater`。

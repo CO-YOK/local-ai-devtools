@@ -33,7 +33,7 @@ except Exception:
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(TOOL_DIR, "ai浮窗_config.json")
 SERVER = "http://127.0.0.1:9431"
-VERSION_STAMP = "2026-12-25.1"   # VERSION.txt 读不到时的兜底；改版本戳时与 VERSION.txt 首行一起改
+VERSION_STAMP = "v1.0"   # VERSION.txt 读不到时的兜底；改版本戳时与 VERSION.txt 首行一起改
 
 
 def read_version():

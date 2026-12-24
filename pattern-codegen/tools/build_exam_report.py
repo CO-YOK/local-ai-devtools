@@ -257,7 +257,7 @@ top 6，且优先挑<b>带期望输出</b>的条目——库里 19 条只有输�
 <li><b>浮窗工具条（本轮已修，见图 8）</b>：C 文件下原来会把「网页风格」四选一和「预览结果」一起显示出来，现在按绑定文件的语言显隐，只留「截屏识别」（卷面常是文档/截图，C 题也要用）；C↔网页来回换绑也不会打乱按钮顺序。<code>使用说明.md</code> 里那句过期描述同步更正。</li>
 </ul>
 
-<p style="color:#666;font-size:12px;margin-top:26px">附：本报告数据文件 <code>exam_forms_http.json</code>、<code>variants_answer_run.json</code>、<code>reverse_check.json</code>、<code>bank_anchor_ab.json</code>、<code>regression_run.txt</code> 与本报告同目录；测试脚本在 <code>tools\\http_exam_test.py</code>、<code>tools\\try_reverse_check.py</code>、<code>tools\\try_bank_anchor_ab.py</code>、<code>tools\\validate_variant_answers.py</code>。</p>
+<p style="color:#666;font-size:12px;margin-top:26px">附：本报告数据文件 <code>exam_forms_http.json</code>、<code>variants_answer_run.json</code>、<code>reverse_check.json</code>、<code>bank_anchor_ab.json</code>、<code>regression_run.txt</code> 与本报告同目录；测试脚本在 <code>tools\\archive\\2026-12-20_题型与运行验收\\http_exam_test.py</code>、<code>tools\\archive\\2026-12-20_题型与运行验收\\try_reverse_check.py</code>、<code>tools\\archive\\2026-12-20_题型与运行验收\\try_bank_anchor_ab.py</code>、<code>tools\\archive\\2026-12-20_题型与运行验收\\validate_variant_answers.py</code>。</p>
 </body></html>
 """ % (time.strftime("%Y-%m-%d %H:%M"),
        table(HEAD, result_rows(forms)),

@@ -1,0 +1,19 @@
+# 后端运行依赖 —— CPU 版（默认安装路径 ai\py312）
+#
+# 版本取自本机 2026-12-25 实测 `importlib.metadata.version`，不是估算值。
+# 装法（国内直连清华镜像；若 pip 走了代理卡死先清掉 HTTP_PROXY / HTTPS_PROXY）：
+#   "<TOOL>\ai\py312\python.exe" -m pip install -r requirements-cpu.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+#
+# 代码里真正 import 的第三方库只有四个：torch / transformers / numpy / PIL（见 mockup_layout.py），
+# 其余是 transformers 的硬依赖，写死是为了让新机器一次装对、别在解析上翻车。
+
+torch==2.15.0
+transformers==5.24.1
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface-hub==2.5.0
+numpy==2.5.5
+Pillow==13.0.0
+pyyaml==6.0.4
+regex==2026.11.30
+filelock==4.3.2

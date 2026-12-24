@@ -1,38 +1,67 @@
-2026-12-25.1
+v1.0
 
 本文件是 pattern-codegen 的更新说明，新在上、旧在下。
-首行只写版本戳，别加括号说明——make_patch.py 和补丁包里的 update.ps1 都按「首行 = 版本号」读它，
-用来显示「从 X 更新到 Y」并核对补丁有没有生效。
-当前工作副本：G:\Tools\pattern-codegen-merged（线上目录 G:\Tools\pattern-codegen 仍停在 2026-12-21.4）。
-版本戳同时打 git 标签 pattern-codegen-<版本戳>，浮窗标题也显示同一个号。
+首行只写版本戳（如 `v1.0`），别加括号说明——make_patch.py 和补丁包里的 update.ps1 都按
+「首行 = 版本号」读它，用来显示「从 X 更新到 Y」并核对补丁有没有生效；`ai浮窗.pyw` 的窗口标题、
+`testlogs\<版本戳>\` 目录名、git 标签 `v<主>.<次>` 都跟着这一行。完整口径见 `docs/术语表.md`。
 
-2026-12-25.1
+版本编号体系（2026-12-25 起弃用日期戳，改成 v 号；旧日期戳不追溯重编号，只在下表对账）
 
-只动版本口径与 VS Code 扩展归位，不改生成逻辑：
+  v1.0              = 2026-12-21.4 主干 + 12-23 并入的「AI浮窗-0.6.0-离线便携版」全部功能
+                      + 12-24 网页精简版 + 12-25 版本口径统一与本轮整改
+  2026-12-25.1      旧日期戳，同一批工作的上一版写法，已打 git 标签 pattern-codegen-2026-12-25.1
+  2026-12-24.1      浮窗网页精简版（标签 pattern-codegen-2026-12-24.1 打在 5d34e41）
+  2026-12-23.1      合并副本首次入库（标签 pattern-codegen-2026-12-23.1 打在 c220e28）
+  2026-12-21.x / 2026-12-20.x    只在下面的历史区里，仓库外无对应标签
 
-1. 三处版本口径对齐：VERSION.txt 首行（版本戳）+ git 标签 `pattern-codegen-<版本戳>` +
-   `ai浮窗.pyw` 窗口标题。浮窗启动时读 VERSION.txt 首行，读不到退回代码里的 `VERSION` 常量，
-   标题变成「AI 参考代码浮窗 2026-12-25.1」——装了哪版从界面就能看出，不用再去猜。
-   仓库里已有两笔提交补打标签（按各自树的实际内容命名，不是按当时写着的戳）：
-   `c220e28` → `pattern-codegen-2026-12-23.1`；`5d34e41` → `pattern-codegen-2026-12-24.1`，
-   那笔同步了 12-24 的代码但首行仍写着 2026-12-23.1，标签在这里把它纠正过来。
-2. ai-floater 扩展以 0.6.0 为准。0.6.0 的源码原先只存在于顶层 `vscode-extension/ai-floater-0.6.0.vsix`
-   里（另一台主机的便携包也只给 vsix，本机没有散装源码），而 `vscode-extension/ai-floater/` 子目录
-   还停在旧的 0.2.0 源码，两处编号看着自相矛盾。现已把 0.6.0 解包进子目录
-   （extension.js / checkC.js / c_repair.py / package.json / README.md），恢复 README 约定的
-   「一个扩展一个子目录，源码与 .vsix 同处一地」；顺手删掉被取代的 `ai-floater-0.2.0.vsix` 与
-   `box-editor-0.1.0.vsix`——两者与新版内容不同（md5 与文件数都对不上），是旧构建而不是重复文件。
-   0.6.0 比 0.2.0 多「C 语言改错」「直接改正 C 代码」两条命令（Ctrl+Alt+C / Ctrl+Alt+R）
-   和 aiFloater.gccPath / aiFloater.checkOnSave 两个设置。
-3. `ai-floater/build_vsix.py` 的打包清单补上 checkC.js 与 c_repair.py，Content_Types 补 `.py`；
-   原脚本只打 package.json/extension.js/README.md，直接重打会产出比 0.6.0 少两个文件的包。
-4. 文档与打包脚本里的 vsix 名字/版本随迁：README.txt、vscode-extension/README.md、
-   docs/使用说明.md、make_patch.py、make_portable_zip.py、make_test_zip.py。
-5. 遗留未处理（需要单独拍板）：`vscode-extension/ai-floater/c_repair.py` 是随 0.6.0 打包进来的
-   142 行快照，而工具根目录的同名文件已经长到 153 行、多了「用户中途取消」这条链路
-   （`repair(..., cancelled=)`）。两份命令行入口一致，但内容已经分叉，属真正的重复文件。
-   合并方式二选一：把根目录新版复制进扩展并升 0.6.1 重打（要在 VS Code 里实测改错与取消），
-   或让扩展直接调 `<toolDir>\c_repair.py` 只留一份。本次只做了版本口径归位，没动这条逻辑。
+当前代码工作副本：G:\Tools\pattern-codegen-merged；另有两份旧副本仍在机器上（见本轮第 8 条）。
+
+v1.0
+
+相对 2026-12-24.1 的增量：版本口径、文档订正与目录归位，没动生成逻辑。
+
+1. 版本戳改成 v 号并三处对齐：`VERSION.txt` 首行 + git 标签 `v1.0` + `ai浮窗.pyw` 窗口标题
+   （浮窗读 VERSION.txt 首行，读不到退回代码里的 `VERSION_STAMP` 常量）。
+2. VS Code 扩展以 0.6.1 为准。0.6.0 的源码原先只存在于顶层 `vscode-extension/ai-floater-0.6.0.vsix`
+   里（另一台主机的便携包也只给 vsix，本机没有散装源码），而 `ai-floater/` 子目录还停在旧 0.2.0 源码。
+   现已解包进子目录并升 0.6.1；删掉被取代的 `ai-floater-0.2.0.vsix` 与 `box-editor-0.1.0.vsix`
+   （两者与新版 md5、条目数都对不上，是旧构建而不是重复文件）。
+   `build_vsix.py` 的清单补上 checkC.js 与 c_repair.py、Content_Types 补 `.py`——原脚本只打三个文件，
+   直接重打会产出比发布包少文件的包；补齐后重打的包与解包前逐项 sha1 一致。
+3. 消除 `c_repair.py` 分叉：工具根目录那份（153 行，带「用户中途取消」链路）此前比扩展内那份
+   （142 行）新，两者命令行入口一致，现已把新版复制进 `vscode-extension/ai-floater/` 并升 0.6.1 重打。
+   **这条没在 VS Code 里实测过**（只在 node 测试与语法层面验过），装到 IDE 后要专门跑一次「直接改正 C 代码」
+   与中途取消。
+4. 两个扩展的默认 `toolDir` 统一到同一份副本（原先 ai-floater 指 `G:\Tools\pattern-codegen`、
+   box-editor 指 `G:\Tools\pattern-codegen-merged`，装完不检查设置就会一半新一半旧）。
+   注意 `resolveToolDir` 仍会按候选路径静默回退，显式设错的配置不一定报错。
+5. 补依赖与模型来源：`requirements-cpu.txt`（torch 2.15.0）/ `requirements-cuda.txt`（torch 2.14.1+cu130），
+   版本取自本机实测而非估算；`ai/model/README.md` 写明确切 repo id `Qwen/Qwen2.5-Coder-0.5B-Instruct`、
+   7 个文件的清单与字节数、下载命令。裸克隆现在照着能装起来了。
+6. 新增 `run_tests.py`：一条命令跑完 11 个离线套件（test_prompt 335 条、test_assist、
+   浮窗 5 个 `--test*`、ai-floater 与 box-editor 的 4 个 node 测试），判定只看退出码，
+   原始输出与 `SUMMARY.md` 落到 `testlogs\<版本戳>\`。它不启后端、不加载模型、不抢 9431。
+7. 目录归位：`reports/` 改名 `testlogs/`（一版一目录，约定见 `testlogs/README.md`，`.gitignore`
+   为它开了 `!testlogs/**.log` 例外）；19+3 个一次性探针/历史补丁脚本从 `tools/` 移到
+   `tools/archive/2026-12-20_题型与运行验收/`，`tools/` 只留 10 个还在用的。
+   `docs/gitattributes.示例.txt` 是仓库根 `.gitattributes` 的模板（把 `*.bat`/`*.ps1`/vsix/权重
+   按字节存，防 GBK+CRLF 被行尾转换改坏）。下面历史区里写的 `tools\xxx.py` 都是移动前的位置，
+   现在那些探针在 `tools\archive\2026-12-20_题型与运行验收\` 下，不再逐个回改。
+8. 文档订正 18 处（都是核实过代码才改的，逐条）：
+   - `docs/使用说明.md`：网页风格「两种」改成实际的八种；kb 20 条→213 条（含 97 条 drill 速查）、
+     bank 13 条→47 条；box-editor 0.1.0→0.2.0；扩展支持文件类型补 `.css/.js/.mjs`；
+     test_prompt「204 条」→335 条并推荐 `run_tests.py`；端到端日志去向改到 `testlogs/`。
+   - `docs/接入规范.md`：注入阈值不再写「都 0.15」，改成 kb 0.15 / bank 0.30 并给实测分数带；
+     `input`/`expected` 从「读进来忽略」改成运行验收锚点并写明写错会误判；补 `REF_STRONG=0.40`。
+   - `docs/操作教程.md`：「改数据要重启后端」改成「不用重启，索引按文件签名重建」；
+     风格列表补全；`ROOT_FILES` 缺文件的旧告警改成现状说明；删掉指向仓库外的归档引用。
+   - `docs/迁移部署文档.md`：pip 命令改用两份 requirements 文件；GPU 那行 `torch==2.14.1+cu126`
+     改成本机实装的 cu130；随包 vsix 清单改成 0.6.1 + 0.2.0；版本戳例子改成 `v1.0`。
+   - 新增 `docs/术语表.md`：钉死「工具目录 / 后端 / 浮窗 / 题库 / 知识库 / 测试日志 / 补丁包 / 合并包」
+     与两套版本号的口径，废掉「线上目录 / 合并副本」这类靠上下文的叫法。
+9. 遗留（本机还有两份旧副本 `G:\Tools\pattern-codegen` 与仓库目录里的 `ai/` 运行时+权重，
+   合计约 5GB，且 9431 常被旧副本占着导致「以为在用新版」）：属清理决策，未动，见术语表末尾与
+   `tools/archive/README.md`。
 
 2026-12-24.1
 

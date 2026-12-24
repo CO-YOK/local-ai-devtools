@@ -1,0 +1,407 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe test_prompt.py
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  13.3s
+
+--- 写法提示注入 ---
+PASS T1 提示 3 条(居中/悬停/方块) | 3 
+PASS T2 提示 2 条(状态切换/点击) | 2 
+PASS T3 提示封顶 4 条 | 4 
+PASS T4 纯 HTML 不塞 CSS 提示 | [] 
+PASS C1 图形提示 2 条 | 2 
+PASS C3 累乘提示 1 条 | 1 
+--- 静态验收 ---
+PASS 正确网页无漏项 | [] 
+PASS 漏项抓到隔行/高亮挂载/切换类未定义 
+PASS 正确 C 无漏项 | [] 
+PASS %c 打印编号被抓 | ["%c 打印编号会变乱码，应打印 '*'"] 
+PASS 非图形题不查 %c | [] 
+PASS 方块题出现 border-radius 被抓 
+PASS 没写 scanf_s 被抓 
+PASS 缺一级标题和段落被抓 | ['一级标题 <h1>', '段落 <p>'] 
+PASS 标题段落齐全不误报 | [] 
+--- 代码块提取 ---
+PASS 完整带围栏 | '<html></html>' 
+PASS 提前停只剩半截围栏 | '<html></html>' 
+PASS 截断且无收尾围栏 | '<html><body>xx' 
+PASS 散文+开围栏 | '<html><body>' 
+PASS 模型没打围栏 | '<html></html>' 
+--- 生成刹车 ---
+PASS 网页出现完整 </html> 就停 
+PASS 半截 </html 不停(否则会切在标签中间) 
+PASS 大写 </HTML> 也认 
+PASS 同一行刷 15 次判为死循环 
+PASS 正常表格 4 行不误停 
+PASS 没写完不提前停 
+PASS C 模式不看 </html> 
+PASS C 模式仍防刷屏 
+PASS 收尾标签之后的残留被剪掉 | '<html></html>' 
+--- head/body 结构兜底 ---
+PASS 正文标签被搬出 head 
+PASS 同名标签嵌套时不乱搬 
+PASS head 里的合法标签不动 
+--- 外链契约：锚点 / 承载元素 / 钩子数量 ---
+PASS 锚点齐全时只点缺的那几条 
+PASS 锚点派生清单 {'style.css': ['1.页面顶部导航栏三个链接，当前项高亮；', '2.正文一个 200×200 红色方块，水平居中', '3.鼠标移到方块上背景变蓝；'], 'app.js': ['4.底部按钮“切换主题”，点击后深浅切换。']}
+PASS 没锚点时不刷锚点噪音 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 方块整条丢了能被钩子数抓到 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 承载齐全不误报 | [] 
+PASS 光秃页面点名标签级漏项 
+PASS 钩子抽取不被无空格 HTML 骗到 ['题面有 4 条要样式/交互，页面里只有 2 个 class/id 可挂（每条要各留一个元素）']
+PASS 无编号题面不查 | ([], {}) 
+--- 运行时配置 ---
+PASS 没配置时默认 0.5B + cpu 
+PASS runtime_config.json 说了算 
+PASS health 里有模型名 
+--- 确定性后处理三刀 ---
+PASS 方块题的 border-radius:50% 被删掉 
+PASS 非方块题的圆角不动 
+PASS 切换类名补了真规则 
+PASS 补完不再报这条漏项 | [] 
+PASS 再跑一次不重复补 | '<html><head><style>\n    /* 后端补的：JS 切换 .dark-theme 但没有对应样式，先给一条基础写法，请按题目改 */\n    .dark-theme { background: #1a1d23; color: #e6e6e6; }\nbody { backgr 
+PASS active 挂到导航第一个链接 
+PASS 挂上后不再报这条漏项 | [] 
+PASS 本来挂了 active 就不动 | '<html><head><style>.active { color:#fff; } nav ul { display:flex; }</style></head><body><nav><ul><li><a class="active" href="#">首页</a></li><li><a hre 
+PASS 题面没要高亮就不动 | '<html><head><style>.active { color:#fff; } nav ul { display:flex; }</style></head><body><nav><ul><li><a href="#">首页</a></li><li><a href="#">课程</a></l 
+--- 本地图片素材 ---
+PASS 素材清单只收安全相对路径且去重 | ['images/banner.jpg', 'images/logo.png'] 
+PASS 清单里真实存在的图保留并按文件名归一 
+PASS 不存在的图和远程图换占位块 
+PASS CSS 本地图地址也归一 
+PASS 没有素材清单时旧行为不变 | 1 
+PASS 素材清单真的注入提示词（不是只做后处理） 
+--- Vue 3 硬契约 ---
+PASS Vue 3 正确写法不报契约漏项 | [] 
+PASS Vue 3 错用 Vue 2/CDN 会被点名 
+PASS Vue 3 缺指定指令会被点名 
+PASS Vue 2 规则不误伤 Vue 3 题 | [] 
+--- 预览图片白名单 ---
+PASS 预览图片路径改成内存资产地址 
+PASS 重新上传空清单会清空旧图 | 0 
+--- 漏项自动补一轮 ---
+PASS 有写法才拼第二轮题面 
+PASS 没写法不重跑 | '' 
+PASS 失败结果不重跑 | '' 
+PASS 漏项更少取第二轮 
+PASS 耗时按两轮之和报 | 45 
+PASS 第二轮更差则保留第一轮 
+PASS 取消后不再补第二轮 | '' 
+--- 编译报错原文进补跑提示 ---
+PASS 补跑提示带报错原文 题面
+
+补做（上一版漏了这几条，必须做到）：
+- 上一版编译不过（第12行 error C2065: 'x': undeclared identifier）：照这条报错改
+- 编译器报错原文（照它改，别动没报错的地方）：
+    第15行 error C2143: syntax error: missing ';'
+PASS 补跑提示不出现临时目录路径 | False 
+PASS 第一条报错不重复列 | 1 
+PASS 列表项不叠双破折号 | False 
+PASS 链接失败也带报错原文 
+--- 问答模式（题面以 ？ 开头）---
+PASS qa 提示词与上限就位 | (True, 600) 
+PASS 答案原样返回 | '太阳系有八颗行星：水星、金星、地球、火星、木星、土星、天王星、海王星。' 
+PASS 问答不跑代码验收 | ([], {}, 'skip') 
+PASS 没漏项就不会白花一轮 | '' 
+PASS 答案里的围栏不被剥掉 | '例子 ```c\nint a = 1;\n``` 就这些' 
+PASS 空回复仍算失败 | False 
+PASS 截断标记仍透传 | True 
+PASS qa 走非网页路径不补样式 | '太阳系有八颗行星：水星、金星、地球、火星、木星、土星、天王星、海王星。' 
+--- 知识库 / 题库：统一接入契约 ---
+PASS retrieval 模块可用 | True 
+PASS 中文取二元组 
+PASS 英文标识符整词保留 
+PASS 下划线词再拆一层 
+PASS 空串安全 | [] 
+PASS 读到条目了 
+PASS 所有源的条目字段集合完全一致 | [('expected', 'id', 'input', 'kind', 'points', 'ref', 'score', 'source', 'tags', 'text', 'title', 'topic', 'use')] 
+PASS 内部字段不外泄（_toks 不进响应） 
+PASS use 一律是列表 
+PASS points 一律是列表 
+PASS score 一律是数字 
+PASS source 都在注册表里 
+PASS 问答只拿到 use=qa 的条目 
+PASS 问答命中 scanf 条目 
+PASS 无关问题不注入（宁缺毋滥） | [] 
+PASS 空查询不炸 | [] 
+PASS 出码只拿到 use=code 且 kind 对得上 
+PASS kind 过滤挡住跨类误注 | [] 
+PASS 网页题能命中 web 类条目 
+PASS 按源名单独取数（注册表驱动） | ['kb'] 
+PASS kb_search / bank_search 旧名字仍可用 | [True, True] 
+PASS 装不下时 ref 整段不给 | '' 
+PASS 要点仍然保留 
+PASS budget=0 等于不注入 | [] 
+PASS 正常预算下 ref 是完整的（不带省略号） 
+PASS ref 与要点里不带裸不安全函数调用 | [] 
+PASS scanf_s 带 %c、%s 的骨架要留提醒 
+PASS 问答 collect_refs 只出知识库条目 
+PASS 问答引用数量遵守上限 
+PASS 出码 collect_refs 只出题库条目 | ['bank'] 
+PASS js 模式按 web 一组检索（样式脚本要求写在同一道题面里） | ['bankweb'] 
+PASS 开关关掉 → 一条都不注入 | [] 
+PASS 问答注入块有资料抬头 
+PASS 问答注入块不带相近题段 | '' 
+PASS C 注入块给参考写法 
+PASS 给了骨架就要禁止照抄标识符 
+PASS 数字或方向不一致 → 不给骨架 
+PASS 不给骨架时要点仍然给 
+PASS 不给骨架就不加禁止照抄警告 | False 
+PASS 参数一致 → 照常给骨架 
+PASS _shape 抽数字与排序方向 | ({'8'}, {'desc'}) 
+PASS _shape 没数字时不误判 | (set(), set()) 
+PASS 网页注入块也给参考骨架 
+PASS 网页骨架同样禁止照抄标识符 
+PASS 参数对不上就不给网页骨架 
+PASS 没命中就不加字 | ('', '') 
+PASS 传了旧形状也不炸 | ('', '') 
+[ai] 找到 VS 编译器, C 代码会真编译验收: Community
+PASS 命中条目随响应回给浮窗 | ['x1'] 
+PASS 问答响应也带 refs 列表 | 'T' 
+PASS 没传 refs 时是空列表而不是缺键 | [] 
+--- C / 网页问答领域路由 ---
+PASS C问答使用C教师提示 
+PASS C问答问题正文保留 
+PASS C问答能检索本地知识 
+PASS 网页问答使用网页教师提示 
+PASS 网页问答能检索Vue知识 
+--- 图片策略：同目录真实图片保留 ---
+PASS 同目录真实图片保留 
+PASS 清单里没有的换成占位块 
+PASS 外链也换占位块 | False 
+PASS 被换掉的 src 记下来 | ['https://x.com/a.jpg', 'images/none.jpg'] 
+PASS 没报清单时一律换占位块 | 4 
+PASS 图片漏项点名文件名 | ['图片 images/none.jpg 在同目录找不到（已换成占位块）'] 
+PASS 没报清单就不查图片 | [] 
+PASS 清单规范化（去 ./、转小写） | ['b.css', 'images/a.jpg'] 
+PASS 没报清单返回 None | None 
+PASS 超长名字丢掉 | set() 
+--- 求和题警告（原来条件写反了） ---
+PASS 没写 scanf 不报警告 | [] 
+PASS 多写了 scanf 才报警告 
+PASS 求和警告只报一次（finish 里那份重复已删） | 1 
+--- Vue 2 四项验收 ---
+PASS 四项齐全无漏项 | [] 
+PASS 模板用了未声明的标识符被抓 
+PASS 缺计算属性被抓 
+PASS 缺监听器被抓 
+PASS Vue 3 题不做 Vue 2 验收 | [] 
+PASS Vue 漏项都有补法 | True 
+--- 练习题1：门户首页验收 ---
+PASS 门户页齐全无漏项 | [] 
+PASS 缺新窗口/刷新当前页被抓 ['新窗口打开（target="_blank"）', '刷新当前页（href=""）']
+PASS 新漏项都有补法 ['新窗口打开（target="_blank"）', '刷新当前页（href=""）']
+PASS 题面五条以上时提示放开到 6 条 6
+--- 动态漏项的补法 ---
+PASS 动态漏项全部有补法 []
+PASS 补法带上了具体名字 
+PASS 未知漏项仍返回空 | {'某条没写法的漏项': ''} 
+--- 同目录清单：assets 下的运行库不再误报 ---
+PASS assets 下的运行库不再误报 | [] 
+PASS 真缺的文件照样报 
+PASS 没报清单时维持旧行为 | True 
+PASS 既没文件也没清单就不查 | [] 
+--- 题库新条目 ---
+PASS js 模式命中数不变（新增条目不抢命中） | ['bankweb'] 
+PASS 门户题面能命中五段版式骨架 ['web-portal-5block']
+PASS 门户骨架真的给了参考写法 
+PASS 考纲页题面能命中 Vue 骨架 ['web-vue2-exam', 'web-vue2-core-demo']
+PASS 新条目字段齐全 | [('expected', 'id', 'input', 'kind', 'points', 'ref', 'score', 'source', 'tags', 'text', 'title', 'topic', 'use')] 
+--- 题型维度：常规 / 填空 / 改错（夹具取自复习题.doc）---
+PASS 复习题一判成填空且空位 5 个 | ('fill', 5) 
+PASS 复习题二判成改错 | 'fix' 
+PASS 算法/应用/综合仍走常规 | ['plain', 'plain', 'plain'] 
+PASS 网页题不参与题型 | 'plain' 
+PASS 没写题型标记时卷面空位也能判填空 | 'fill' 
+PASS 常规题不并卷面代码 | '打印 5 行直角三角形' 
+PASS 手写「题型：常规」也不并卷面代码 | '题型：常规\n打印 5 行直角三角形' 
+PASS 题面只说补全就算填空 | 'fill' 
+PASS 手写「题型：改错」优先于空位 | 'fix' 
+PASS 卷面代码只并一次 | 1 
+PASS 填空卷面注入按空作答约束 
+PASS 提示词要求末尾写填空说明 
+PASS 改错卷面注入说明约束 
+PASS 常规题不注入题型约束 | False 
+PASS 填空/改错的输出上限放宽 | (1100, 700) 
+PASS 模型没写说明时后端按差异补一份 
+PASS 补出来的说明条数和空位一样多 | 5 
+PASS 补出来的说明多数能抠到真正填进去的内容 
+PASS 空位内容按左右锚抠出来 | 'n<=0' 
+PASS 整行只有一个空位时改用上一行当锚 | 'high_cnt++' 
+PASS 模型自己写了就不再补 | False 
+PASS 改错的说明按差异列出错误点 
+PASS 纯花括号行不算一处改动 
+PASS 按考试要求答完的填空没有形态漏项 | [] 
+PASS 按考试要求改完的改错没有形态漏项 | [] 
+PASS 答案里留空位被抓 
+PASS 末尾没写说明注释被抓 
+PASS 说明条数比空位少被抓 
+PASS 整段重写被抓 
+PASS 卷面错码只有一处单等号 | 1 
+PASS 说明注释里引用原错写法不算代码里的错 | 0 
+PASS 错码原样交上来被抓 
+PASS 删掉原题注释被抓 
+PASS 输出比对抹掉空白 | (True, []) 
+PASS 缺行判不一致 | (False, ['80分以上人数：2']) 
+PASS 反向断言命中判不一致 | (False, ['! 3 6 9 12 15']) 
+PASS 没样例的条目不当验收锚点 | None 
+PASS 分数太低的样例不用 | None 
+PASS 题库里的成绩填空带样例并能当锚点 | 'review-score-fill' 
+PASS 填空：题型带进响应 | 'fill' 
+PASS 填空：真跑一次且输出一致 | ('ok', True) 
+PASS 改错：卷面错码跑不完被点名 
+PASS 改错：条件里的单等号被点名 
+PASS 改错：原码照抄交上来会被判没写说明 
+PASS 改错漏项有补法可点 
+PASS 填空：模型漏写的说明由后端补齐 
+PASS 填空：补完就不再报缺说明 | False 
+--- C 规则误伤与补漏（拿「冒泡排序。」的实测结果反推）---
+PASS 排序题面不再被喂求最值写法 | [] 
+PASS 排序题面改喂冒泡的写法 
+PASS 求最值题面仍拿到最值写法 
+PASS 只打印原序的假完成被抓 ['VS2019 不支持变长数组，长度要写字面量或 #define 的宏', '排序实现（比较相邻两项并交换，别只把原顺序打一遍）']
+PASS 变长数组被抓 ['VS2019 不支持变长数组，长度要写字面量或 #define 的宏', '排序实现（比较相邻两项并交换，别只把原顺序打一遍）']
+PASS 真写了冒泡的不误报 | [] 
+PASS 固定长度数组不被误判成变长 | [] 
+PASS 两条新漏项都配了补法 
+PASS 素数题没写取余被抓 
+PASS 写了试除的素数程序不误报 | [] 
+PASS 示例带来题面没要求的知识点时整条不给（防抄出多余输出项） | '' 
+PASS 知识点与数字都对得上时照常给示例和骨架 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【L08-2】读入 6 个整数，用冒泡排序按从小到大排好并输出。
+  参考写法：#define MAX 6 int a[MAX],
+PASS 题面没写方向时不给骨架（喂完整代码反而让模型改成变长数组） 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【L08-2】读入 6 个整数，用冒泡排序按从小到大排好并输出。
+  （这道示例跟本题不算同类，或数字/排序方向不一样——只看下面
+PASS 方向真冲突时仍然挡骨架（原护栏没被放松掉） 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【L08-2】读入 6 个整数，用冒泡排序按从小到大排好并输出。
+  （这道示例跟本题不算同类，或数字/排序方向不一样——只看下面的要点，别照它的算法和输出文案写）
+  
+PASS 网页类不做知识点门控 
+--- VS2019 编译器约束（probe_msvc_gotchas.py 实测出来的，不是背的）---
+PASS 原始变长数组确实编不过 | 'error' 
+PASS 变长数组被改成固定上限 
+PASS 改完补了防越界的夹断 
+PASS 改动处留了说明注释 
+PASS 改完真能编过 | 'ok' 
+PASS 夹断句在读到 n 之后、使用数组之前 scanf_s("%d", &n);
+    if (n > PC_MAXN) n = PC_MAXN;   /* 后端改的：夹住个数防越界 */
+    int a[PC_MAXN];   /* 后端改的：VS2019 不支持变长数组 */
+    for (int i = 0; i < n; i++) {
+    
+PASS 整行挤成一行的写法不自动改（交给漏项报给人） | 0 
+PASS n 来路不明时不乱改 | 0 
+PASS 固定长度数组不动 | 0 
+PASS bool 自动补 stdbool 头后能编过 | (True, 'ok') 
+PASS M_PI 自动补 _USE_MATH_DEFINES 且位置在 math.h 之前 | (True, 'ok') 
+PASS 链接错误现在算编译失败（原来被判成 ok） | 'error' 
+PASS 链接错误信息被抓住 
+PASS 链接失败报成人话而不是运行崩了 ['生成警告：调用了一个没定义的函数（链接失败），要么补上函数体要么别调']
+PASS 字符串外的全角分号被抓 
+PASS 字符串里的全角不误报 
+PASS 注释里的全角不误报 
+PASS 块注释里的全角不误报 
+PASS 后端自己补的注释不触发全角误报 
+PASS bits/stdc++.h 被抓 
+PASS 零长数组被抓 
+PASS 新约束都配了补法 
+PASS 提示词里写明了这些编译器约束 
+--- 综合题的六个典型缺陷（用户实测反推）---
+PASS 自定义结构体的变长数组被抓 ['VS2019 不支持变长数组，长度要写字面量或 #define 的宏', '用了 rand() 没写 srand() 初始化，每次运行随机序列都一样', '删除函数改的是形参副本，调用方的长度不会变（改成传 int *n 或返回新长度）', '每个操作后都要输出一次（题面 3 处操作，只调了 1 次输出函数）', 'scanf_s 输入', '排序实现（比较相邻两项并交换，别只把原顺序打一遍）']
+PASS rand 没 srand 被抓 
+PASS 删除函数改形参副本被抓 
+PASS 操作后漏输出被抓 
+PASS 移位 b[i]=b[i+1] 不再冒充排序 
+PASS 这些漏项全都拿得到补法 []
+PASS 变长数组检测不被 a[MAX] 误伤 | [] 
+PASS 变长数组检测认出 typedef 名 | ['Box arr[n]'] 
+PASS 写对了的综合题不该报语义漏项 | [] 
+--- _shape 的数量抽取（题面编号不该参与比较）---
+PASS 条目编号与开关值不算数量 | (set(), set()) 
+PASS 带量词/单位的数字才算数量 | ({'1', '2', '8'}, set()) 
+PASS 同义方向归一到同一个值 | ({'asc'}, {'asc'}) 
+PASS 跟本题同源的示例不再被误判成参数不一致 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【fp】C语言应用题。输入购买重量kg和会员标记。2kg以内含2kg按8元/kg，超过2kg的部分按5元/kg；不足1kg按1kg
+PASS 真不一致时仍然挡住（8 个 vs 10 个） 
+--- 判分锚点与「卷面不读输入」（拿参考答案比对后补的）---
+PASS 注入前二没有带期望输出的条目时，仍按全库找到锚点 | 'review-bubble-sort' 
+PASS 卷面不读输入、答案加了 scanf 被抓 
+PASS 卷面本来就读输入的填空题不误报 
+PASS 没有卷面的算法题加读入不误报（冒泡排序本来就要读数组） 
+PASS 这条漏项配了补法 
+--- 比对参考答案后补的三处修复 ---
+PASS 多操作编程题放宽到 1400 token | 1400 
+PASS 只有一条要求的编程题仍是 700 | 700 
+PASS 填空/改错仍是 1100 | 1100 
+PASS 备了期望输出的同题锚点不被知识点门控误丢 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【m1】C语言改错题。矩阵第3行不输出元素，第2行第4列打印占位后继续。
+  参考写法：if(row == 3
+PASS 没备样例的异类条目仍然被门掉 
+PASS 复习题二注入的是同题条目并带骨架 
+
+相近题型参考（只学写法和避开这些坑；与本题题面冲突时一律以题面为准，数据与要求按本题题面来）：
+- 相近题【review-matrix-fix】C语言改错题。row循环1至4，col循环1至5，输出row*col+(col-1)。第3行不输出元素；第2行第
+--- 模型凭空引的 stdbool 头（用户实测：填空答案多出第 2 行）---
+PASS 没用到 bool 就删掉这一行 | '#include <stdio.h>\nint main(void){int n=0;printf("%d",n);return 0;}' 
+PASS 真用了 bool 就保留 | 1 
+PASS 用了 bool 却没引头时仍然补上 | True 
+PASS 过一遍 post_c 后头部只剩 stdio | '#include <stdio.h>' 
+PASS 注释里提到 bool 不会误删 | 1 
+--- 选中重写 do_rewrite（假模型 + 假编译，不加载权重）---
+PASS 片段式成功：拼回并验收 | (True, 'snippet', '#include <stdio.h>\nint main(void){int a,b;scanf_s("%d %d",&a,&b);\nif(a>b)\n    printf("big=%d",a);\nelse\n    printf("big=%d",b); 
+PASS 片段式提示带选区和修改要求 
+PASS 整份式提示带要改位置 
+PASS 两轮都照抄时如实报败 小模型没能改出这一段（输出和原来一样）；把要求写得更具体一点再试
+PASS 片段被照抄时退到整份重出 | (True, 'full', '#include <stdio.h>\nint main(void){int a,b;scanf_s("%d %d",&a,&b);\nif(a>b)\n    printf("big=%d",a);\nelse\n    printf("big=%d",b);\nr 
+PASS 编译不过带报错补一轮 | (True, True, 2) 
+--- 截图题面与缺失代码的本地答案路由 ---
+PASS 普通问答可精确命中本地短题 
+PASS 截图 OCR 精确题面命中本地答案 
+PASS 截图填空题精确题干返回登记答案 
+PASS 流式问答会推送本地答案且响应结构完整 
+PASS 非流式生成入口调用本地题库 
+PASS 流式生成入口识别截图题库答案 
+PASS 题库外或 OCR 不完整内容保留模型兜底 | None 
+--- 企业模板 / Vue 3 演示模板（不加载模型） ---
+PASS 企业模板返回可用的 template 结果 | (True, 'template', '企业门户模板') 
+PASS 企业模板解析出全部 8 个导航项 
+PASS 企业模板链接规则正确 
+PASS 企业模板有轮播、滚动文字、查询表单和订阅表单 
+PASS 企业模板只使用清单里的本地图片且无远程资源 
+PASS 交通类企业默认城市为沈阳/大连 
+PASS 企业模板无素材时用渐变占位且不产生死图 
+PASS 二手车首页的「二手车资讯」在 model.html 存在时直接指向 model.html 
+PASS 点击「联系我们」在新窗口打开 model.html 
+PASS 没有 model.html 时二手车资讯不产生死链 
+PASS “把虎跃快客改成二手车平台”能切到二手车行业版 
+PASS 二手车页不再出现公交/出发地旧标签 
+PASS 二手车页仍只用清单里的本地图片 
+PASS 企业模板内置足够多的行业模板（>=30 个） 
+PASS 集团/学校/研究所/医院/工厂/科技/公司等场景自动识别 
+PASS 客运/班线题面仍走原来的通用企业模板，不被“公司/企业”抢走 
+PASS 全部行业模板都能生成完整页面 
+PASS 集团模板默认使用 7 项导航（产品展示/园区招商/关于我们/人才招聘/联系我们） 
+PASS 题面显式导航能完整保留“产品展示”等 7 项 
+PASS 集团模板使用经典三栏版式、友情链接、搜索与版权信息 
+PASS 集团模板导航规则：首页空链接、关于我们新窗口、联系我们当前页 
+PASS LOGO、Banner、关于公司、联系方式图片自动放到对应位置 
+PASS 题目效果图不会当成网站配图贴上去 
+PASS 学校模板输出招生咨询、校园新闻等学校场景内容 
+PASS 医院模板输出预约挂号、科室导航等医院场景内容 
+PASS 工厂模板输出生产实力、品质管理等工厂场景内容 
+PASS 研究所模板输出科研平台、科研成果等研究所场景内容 
+PASS Vue 演示模板也识别“把 A 改成 B” 
+PASS Vue 3 演示模板返回 template 结果 | (True, 'template', 'Vue 3 演示模板') 
+PASS Vue 3 演示页引用本地运行库并用 createApp 初始化 
+PASS Vue 3 演示页具备全部核心指令与特性 
+PASS Vue 3 演示页无远程资源 
+PASS 流式接口也支持企业模板 
+=== 全部通过 ===

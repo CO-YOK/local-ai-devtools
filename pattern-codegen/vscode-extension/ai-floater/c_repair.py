@@ -35,36 +35,47 @@ def patch(src,err):
             if 0<=col<=len(b): rows[n]=(b[:col]+val.encode()+b[col:]).decode()
     return '\n'.join(rows)
 
-def repair(src,goal,folder,gcc,api,report):
+def repair(src,goal,folder,gcc,api,report,cancelled=None):
+    was_cancelled=lambda: bool(cancelled and cancelled())
     src=src.replace('\r\n','\n')
     cur=src
     rc,err=check(cur,folder,gcc)
     for _ in range(5):
+        if was_cancelled(): break
         new=patch(cur,err)
         if cur==new: break
         nr,ne=check(new,folder,gcc)
         if (bool(nr),ne.count('error:'),ne.count('warning:')) >= (bool(rc),err.count('error:'),err.count('warning:')): break
         cur,rc,err=new,nr,ne
     note='已自动修复' if cur!=src else '未修改'
-    if goal or rc or 'warning:' in err:
-        report('本地 AI 正在改写，请稍候…')
-        try:
-            ready,state=api['server_up']()
-            if not ready:
-                if state=='off' and not api['try_start_server'](): raise RuntimeError('无法启动后端')
-                for _ in range(90):
-                    time.sleep(1)
-                    if api['server_up']()[0]: break
-                else: raise RuntimeError('后端启动超时')
-            prompt='修复以下 C 代码。保留原有功能、函数、输入输出格式，尽量少改。仅输出完整可编译的 C 源码。\n预期行为：'+(goal or '按原程序意图')+'\n诊断：'+err[:900]+'\n原代码：\n'+cur
-            candidate,_,cut,*_=api['call_generate'](prompt,'c')
-            candidate=re.sub(r'\A```c?\s*|\s*```\Z','',candidate.strip(),flags=re.I)
-            if cut or not candidate or ('main' in cur and not re.search(r'\bmain\s*\(',candidate)): raise ValueError('模型输出不完整')
-            nr,ne=check(candidate,folder,gcc)
-            if nr or ne.count('warning:')>err.count('warning:'): raise ValueError('AI 结果未通过复查')
-            if candidate!=cur: note='AI 修正版，请核对程序逻辑'
-            cur,rc,err=candidate,nr,ne
-        except Exception as e: note+='，AI 未采用 '+str(e)[:110]
+    if was_cancelled():
+        status='仍有编译错误' if rc else '语法检查通过，%d 个警告'%err.count('warning:')
+        return cur,status+' · 已取消代码改错，保留当前代码',err
+    report('本地 AI 正在检查并改写 C 代码，请稍候…')
+    try:
+        if was_cancelled(): raise InterruptedError('用户取消')
+        ready,state=api['server_up']()
+        if not ready:
+            if state=='off' and not api['try_start_server'](): raise RuntimeError('无法启动后端')
+            for _ in range(90):
+                if was_cancelled(): raise InterruptedError('用户取消')
+                time.sleep(1)
+                if api['server_up']()[0]: break
+            else: raise RuntimeError('后端启动超时')
+        prompt='修复以下标准 C17 代码。保留原有功能、函数和输入输出格式，尽量少改。使用 GCC 可编译的标准 C 函数，禁止 scanf_s、conio.h 等编译器专用接口。仅输出完整可编译的 C 源码。\n预期行为：'+(goal or '按原程序意图')+'\n诊断：'+err[:900]+'\n原代码：\n'+cur
+        candidate,_,cut,*_=api['call_generate'](prompt,'c')
+        if was_cancelled(): raise InterruptedError('用户取消')
+        candidate=re.sub(r'\A```c?\s*|\s*```\Z','',candidate.strip(),flags=re.I)
+        if cut or not candidate or ('main' in cur and not re.search(r'\bmain\s*\(',candidate)): raise ValueError('模型输出不完整')
+        if re.search(r'\b(?:scanf_s|gets_s|strcpy_s|strcat_s|sprintf_s|fopen_s|_getch|_kbhit)\s*\(',candidate) or re.search(r'^\s*#\s*include\s*[<"]conio\.h[>"]',candidate,re.M|re.I):
+            raise ValueError('AI 结果含非标准 C 接口，已保留 GCC 自动修正版')
+        nr,ne=check(candidate,folder,gcc)
+        if nr or ne.count('warning:')>err.count('warning:'): raise ValueError('AI 结果未通过 GCC 复查')
+        if candidate!=cur: note='AI 修正版，请核对程序逻辑'
+        cur,rc,err=candidate,nr,ne
+    except Exception as e:
+        if was_cancelled(): note='已取消代码改错，保留 GCC 自动修正版'
+        else: note+='，AI 未采用 '+str(e)[:110]
     status='仍有编译错误' if rc else '语法检查通过，%d 个警告'%err.count('warning:')
     return cur,status+' · '+note,err
 

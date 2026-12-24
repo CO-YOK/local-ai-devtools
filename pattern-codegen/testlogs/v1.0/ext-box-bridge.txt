@@ -1,0 +1,19 @@
+$ C:\Program Files\nodejs\node.EXE vscode-extension\box-editor\test\bridge.test.js
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  1.7s
+
+PASS 页面无异常
+PASS 初始目录注进输入框
+PASS 新增了一个盒模型
+PASS 保存走扩展端落盘
+PASS 目录不存在时页面收到原因
+PASS AI 结果停在待采用区
+PASS 采用后写进盒模型
+PASS 导出 JSON 交给扩展端
+PASS 导出的 JSON 带 ai 字段
+PASS 第二次保存带上 ai
+PASS 落盘文件与页面一致
+PASS 扩展端要规格时页面回传
+PASS AI 请求带上了盒模型与指令
+PASS 页面只发 fetch/blob/specResult
+合计 14 项，失败 0 项

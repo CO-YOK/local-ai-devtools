@@ -1,0 +1,12 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe ai浮窗.pyw --testscaffold
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.3s
+
+PASS 一次建两个 ['style.css', 'app.js'][]
+PASS css 骨架是注释块 
+PASS js 骨架是 // 行 
+PASS css 骨架能被当题面 '由浮窗生成的骨架（对应页面：page.html）\n要实现下面这些条目：\n1
+PASS js 骨架能被当题面 '由浮窗生成的骨架（对应页面：page.html）\n要实现下面这些条目：\n3
+PASS 已存在不覆盖 []['style.css', 'app.js']
+PASS 已存在的文件内容一个字没动 
+--- 建骨架 PASS ---

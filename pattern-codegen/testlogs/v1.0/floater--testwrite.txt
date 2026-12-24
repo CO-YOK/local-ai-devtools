@@ -1,0 +1,26 @@
+$ G:\GITHUB\local-ai-devtools\pattern-codegen\ai\py312\python.exe ai浮窗.pyw --testwrite
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.3s
+
+PASS a 识别
+PASS a 回写
+PASS a 内容
+PASS b 识别
+PASS b 去重 DOCTYPE
+PASS c 识别
+PASS c 回写 GBK/LF
+PASS c 去重 include
+PASS d 没代码不回写
+PASS d2 自动替换允许空文件回写
+PASS e 识别
+PASS e 包裹写法回写
+PASS e 回写后仍能识别题面
+PASS f 一样没改
+PASS h 识别样式表
+PASS h 回写样式表
+PASS i 识别脚本
+PASS i 回写脚本
+PASS j 空文件不回写
+PASS g 备份文件
+PASS g 备份内容
+--- 回写 PASS ---

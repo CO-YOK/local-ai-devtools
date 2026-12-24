@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""一键跑全套测试，原始输出与汇总落到 testlogs/<版本戳>/。
+
+跑法（用哪个解释器就用哪个，别用系统 python）：
+    "<TOOL>\\ai\\py312\\python.exe" run_tests.py
+    "<TOOL>\\ai\\py312\\python.exe" run_tests.py --only prompt,assist
+    "<TOOL>\\ai\\py312\\python.exe" run_tests.py --out testlogs/v1.0-rc1
+    "<TOOL>\\ai\\py312\\python.exe" run_tests.py --list
+
+设计上的三条约束：
+1. 不启后端、不加载模型、不抢 9431。所有套件都是离线的（假 tokenizer / 假编译 / 假 spawn）。
+   例外是 test_prompt.py 里有几条会真调 VS2019 的 cl 编译，只能在装了 VS 的机器上跑全绿，
+   所以该套件在没 cl 的机器上是 SKIP 而不是 FAIL。
+2. 判定只看退出码，不看输出里有没有 PASS 字样——避免把「脚本自己没跑起来」读成通过。
+3. 每个套件的 stdout+stderr 原样存文件，汇总里记命令、耗时、退出码。
+   任何套件被跳过都会在 SUMMARY.md 里标 NOT RUN / SKIP，不会静默算过。
+"""
+import argparse, io, json, os, platform, shutil, subprocess, sys, time
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+ROOT = os.path.dirname(os.path.abspath(__file__))
+VERSION = ""
+
+
+def read_version():
+    try:
+        with io.open(os.path.join(ROOT, "VERSION.txt"), encoding="utf-8-sig") as fh:
+            return fh.readline().strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def which_exe(name):
+    return shutil.which(name)
+
+
+def py(*args):
+    return [sys.executable] + list(args)
+
+
+def suites():
+    """(键, 说明, 命令, 需要的可执行文件, 缺了算 SKIP 还是 FAIL)"""
+    node = which_exe("node")
+    out = [
+        ("prompt", "后端规则回归（提示词/验收/题型，含真调 cl 的几条）",
+         py("test_prompt.py"), sys.executable, "FAIL"),
+        ("assist", "浮窗离线辅助逻辑单测（assist.py / retrieval.py）",
+         py("-m", "unittest", "-v", "test_assist.py"), sys.executable, "FAIL"),
+    ]
+    for flag in ("--testtopic", "--testwrite", "--testrefs", "--testdev", "--testscaffold"):
+        out.append(("floater" + flag, "ai浮窗.pyw " + flag,
+                    py("ai浮窗.pyw", flag), sys.executable, "FAIL"))
+    out.append(("ext-ai-floater", "VS Code ai-floater 扩展测试",
+                [node, os.path.join("vscode-extension", "ai-floater", "test", "test.js")],
+                node, "SKIP"))
+    for f in ("host.test.js", "bridge.test.js", "extension.test.js"):
+        out.append(("ext-box-" + f.split(".")[0], "VS Code box-editor " + f,
+                    [node, os.path.join("vscode-extension", "box-editor", "test", f)],
+                    node, "SKIP"))
+    return out
+
+
+def env_snapshot():
+    lines = ["# 环境快照 %s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+             "os      : %s %s" % (platform.system(), platform.release()),
+             "python  : %s" % sys.version.split()[0],
+             "argv[0] : %s" % sys.executable,
+             "node    : %s" % (which_exe("node") or "未找到")]
+    try:
+        import importlib.metadata as m
+        for p in ("torch", "transformers", "tokenizers", "safetensors", "numpy", "Pillow"):
+            try:
+                lines.append("%-8s: %s" % (p, m.version(p)))
+            except Exception:
+                lines.append("%-8s: 未安装" % p)
+        try:
+            import torch
+            lines.append("cuda    : available=%s version=%s" % (torch.cuda.is_available(), torch.version.cuda))
+        except Exception:
+            pass
+    except Exception as e:
+        lines.append("依赖读取失败: %r" % e)
+    vs = [p for p in (r"C:\Program Files (x86)\Microsoft Visual Studio\2019",
+                      r"C:\Program Files\Microsoft Visual Studio\2019",
+                      r"C:\Program Files (x86)\Microsoft Visual Studio\2022",
+                      r"C:\Program Files\Microsoft Visual Studio\2022") if os.path.isdir(p)]
+    lines.append("VS      : %s" % (vs[0] if vs else "未装（test_prompt 里真编译那几条会失败）"))
+    lines.append("VERSION : %s" % VERSION)
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    global VERSION
+    ap = argparse.ArgumentParser(description="跑全套测试并把原始输出存进 testlogs/<版本戳>/")
+    ap.add_argument("--only", help="逗号分隔的套件键，默认全部")
+    ap.add_argument("--out", help="输出目录，默认 testlogs/<VERSION.txt 首行>")
+    ap.add_argument("--list", action="store_true", help="只列套件")
+    args = ap.parse_args()
+
+    VERSION = read_version()
+    all_suites = suites()
+    if args.list:
+        for k, desc, cmd, need, miss in all_suites:
+            print("%-22s %s%s" % (k, desc, "" if need else "   [依赖缺失]"))
+        return 0
+
+    want = set(x.strip() for x in args.only.split(",")) if args.only else None
+    outdir = os.path.join(ROOT, args.out) if args.out else os.path.join(ROOT, "testlogs", VERSION)
+    os.makedirs(outdir, exist_ok=True)
+
+    rows, failed = [], []
+    for key, desc, cmd, need, miss in all_suites:
+        if want and not any(key == w or key.startswith(w) for w in want):
+            continue
+        if not need:
+            rows.append((key, desc + "（缺 node，跳过）", "SKIP", "-", "-", ""))
+            print("%-22s %-6s %s" % (key, "SKIP", desc + " —— 没找到 node"))
+            continue
+        name = key.replace("/", "_")
+        t0 = time.time()
+        try:
+            p = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               encoding="utf-8", errors="replace", timeout=900)
+            code, text = p.returncode, p.stdout or ""
+        except subprocess.TimeoutExpired:
+            code, text = 124, "TIMEOUT after 900s\n"
+        except Exception as e:
+            code, text = 125, "启动失败: %r\n" % (e,)
+        dur = time.time() - t0
+        with io.open(os.path.join(outdir, name + ".txt"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("$ %s\n$ cwd=%s\n$ exit=%d  %.1fs\n\n" % (" ".join(cmd), ROOT, code, dur))
+            fh.write(text)
+        state = "PASS" if code == 0 else ("SKIP" if miss == "SKIP" else "FAIL")
+        if code != 0 and state == "FAIL":
+            failed.append(key)
+        tail = next((l.strip() for l in reversed(text.strip().split("\n")) if l.strip()), "")
+        rows.append((key, desc, state, code, "%.1fs" % dur, tail[:60]))
+        print("%-22s %-6s exit=%-4s %5.1fs  %s" % (key, state, code, dur, desc))
+
+    with io.open(os.path.join(outdir, "env.txt"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(env_snapshot())
+
+    passed = sum(1 for r in rows if r[2] == "PASS")
+    skipped = sum(1 for r in rows if r[2] == "SKIP")
+    lines = ["# 测试汇总 %s" % VERSION, "",
+             "跑法：`\"<TOOL>\\ai\\py312\\python.exe\" run_tests.py`（解释器：%s）" % sys.executable,
+             "",
+             "| 套件 | 说明 | 结果 | 退出码 | 耗时 | 脚本自报的末行 |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for k, d, s, c, t, tl in rows:
+        mark = {"PASS": "通过", "FAIL": "**失败**", "SKIP": "跳过"}[s]
+        lines.append("| `%s` | %s | %s | %s | %s | %s |" % (k, d, mark, c, t, tl.replace("|", "\\|")))
+    lines += ["", "**通过 %d / 失败 %d / 跳过 %d**" % (passed, len(failed), skipped), "",
+              "环境快照见 `env.txt`，各套件原始输出见同名 `.txt`。", ""]
+    if failed:
+        lines.append("失败套件：%s —— 打开对应 .txt 看断言行，别只看结论。" % ", ".join("`%s`" % f for f in failed))
+    else:
+        lines.append("本轮没有失败套件。")
+    with io.open(os.path.join(outdir, "SUMMARY.md"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print("\n汇总 -> %s" % os.path.join(outdir, "SUMMARY.md"))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

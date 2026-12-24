@@ -1,0 +1,25 @@
+# 后端运行依赖 —— CUDA 版（本机安装路径 ai\py312-cuda，RTX 3060 Laptop / 驱动 596.21）
+#
+# 版本取自本机 2026-12-25 实测：torch 2.14.1+cu130，cuda.is_available()=True。
+# 装法（官方索引，download-r2.pytorch.org 单流实测 0.4~0.9 MB/s，约 50 分钟，建议 curl -C - 断点续传）：
+#   "<TOOL>\ai\py312\python.exe" -m venv --system-site-packages "<TOOL>\ai\py312-cuda"
+#   "<TOOL>\ai\py312-cuda\Scripts\python.exe" -m pip install -r requirements-cuda.txt
+#
+# 两点必须知道的坑：
+# 1. 这个 venv 是用 --system-site-packages 建在 CPU 版之上的：transformers / tokenizers / numpy
+#    这些直接继承 CPU 环境，venv 里只装那个 CUDA 版 torch。所以本文件里的版本号在两个环境里
+#    必须保持一致，否则 CPU 版会遮蔽失效。pip 提示 "Not uninstalling torch at ...py312,
+#    outside environment" 是正常的，不是失败。
+# 2. 0.5B 模型上 GPU 只有约 1.65 倍（28.0 vs 17.0 tok/s 实测），是 launch-bound 不是算力瓶颈。
+#    上 GPU 的真正收益是能跑 1.5B/3B 与补轮/多候选不心疼，别拿它当 5~10 倍加速。
+
+torch==2.14.1+cu130 --extra-index-url https://download.pytorch.org/whl/cu130
+transformers==5.24.1
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface-hub==2.5.0
+numpy==2.5.5
+Pillow==13.0.0
+pyyaml==6.0.4
+regex==2026.11.30
+filelock==4.3.2

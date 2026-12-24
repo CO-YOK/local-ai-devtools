@@ -1,0 +1,40 @@
+$ C:\Program Files\nodejs\node.EXE vscode-extension\box-editor\test\host.test.js
+$ cwd=G:\GITHUB\local-ai-devtools\pattern-codegen
+$ exit=0  0.6s
+
+PASS 空目录读不到文件
+PASS 不存在的目录被拒
+PASS 坏 JSON 被拒
+PASS 数组规格被拒
+PASS 文件当目录被拒
+PASS 保存成功并数含子级
+PASS 读回来一致
+PASS 三层被拒且不落盘
+PASS 超过 300 被拒
+PASS null 盒模型被拒
+PASS children 非数组被拒
+PASS boxes 非数组被拒
+PASS 目录不存在时保存被拒
+PASS 保存后文件没被坏规格覆盖
+PASS GET 空目录返回 empty
+PASS POST 落盘
+PASS GET 读到刚存的
+PASS 未知路由被拒
+PASS 坏请求体被拒
+PASS health 探到桩后端
+PASS box_ai 转发拿到内容
+PASS 旧后端给出重启提示
+PASS 后端没开时明说
+PASS waitHealth 等得到
+PASS html 渲染成功
+PASS AI 内容进了导出
+PASS 目录里的 内容.json 不渗进导出
+PASS vue 渲染成功并报运行库
+PASS 坏规格不生成文件
+PASS pickPython 找到解释器
+PASS CSP 用 nonce 且默认拒绝
+PASS 桥接脚本在页面脚本之前
+PASS 初始目录注进页面
+PASS 页面脚本与样式都带 nonce
+PASS 缺 head 的页面被拒
+合计 35 项，失败 0 项

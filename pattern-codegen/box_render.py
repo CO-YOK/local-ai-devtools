@@ -152,6 +152,13 @@ class _Ctx(object):
             self.nav_items = [str(x).strip() for x in nav if str(x).strip()]
         else:
             self.nav_items = assembler._nav_items(topic)[0]
+        import re
+        self.model = 'model.html' if 'model.html' in (topic or '').lower() else ''
+        labels = re.search(r'导航(?:栏|菜单)?[：:]\s*([^。；\n]+)', topic or '')
+        if labels:
+            items = [n.strip() for n in re.split('[、，,|]', labels[1]) if n.strip()]
+            if len(items) >= 2 and all(len(n) <= 16 for n in items):
+                self.nav_items, self.nav_explicit = items, True
         self.nav_newwin, self.nav_reload = assembler._special_links(topic)[1:]
         self.nav_used = False
         self.search_used = False
@@ -160,9 +167,9 @@ class _Ctx(object):
     def nav_link(self, name):
         """按题面要求给 (href, target)：空链接 / 新窗口 / 刷新当前页"""
         if name and name == self.nav_newwin:
-            return "#", "_blank"
+            return self.model or "#", "_blank"
         if name and name == self.nav_reload:
-            return "", ""
+            return self.model, ""
         return "#", ""
 
     def nav_links(self):
@@ -271,7 +278,7 @@ def _inner_html(b, ctx, boxid, imgs):
         n = _ai_num(_ai(b), "track", 1, 20) or TRACK
         return (SCROLL_TIP % n + '<div class="scroll"><div class="track">%s</div></div>'
                 % "".join('<img class="ph" src="" alt="滚动图片 %d">' % (k + 1) for k in range(n)))
-    return '<div class="ph" style="width:100%;height:100%">%s</div>' % _esc(t or "未知类型")
+    return '<div class="ph" style="width:100%%;height:100%%">%s</div>' % _esc(t or "未知类型")
 
 
 def _inner_vue(b, ctx, boxid, imgs):
@@ -337,7 +344,7 @@ def _inner_vue(b, ctx, boxid, imgs):
         return (SCROLL_TIP % n + '<div class="scroll"><div class="track">%s</div></div>'
                 % "".join('<img class="ph" src="" alt="滚动图片 %d">' % (k + 1)
                           for k in range(n)))
-    return '<div class="ph" style="width:100%;height:100%">%s</div>' % _esc(t or "未知类型")
+    return '<div class="ph" style="width:100%%;height:100%%">%s</div>' % _esc(t or "未知类型")
 
 
 CSS = """* { box-sizing: border-box; }
@@ -483,6 +490,11 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
         return "", []
     if stack not in ("html", "vue"):
         stack = "html"
+    # VS Code 和浮窗共用同一份盒模型。明确填写的题面覆盖保存的题面。
+    topic = topic or str(spec.get("requirement") or "")[:8000]
+    brand_hint = str(spec.get("brand") or "")[:32]
+    if brand_hint:
+        topic = "企业名称：" + brand_hint + "。" + topic
     page = spec.get("page") or {}
     W = int(page.get("w") or 1024)
     H = int(page.get("h") or 1000)
@@ -522,13 +534,30 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
            .replace("__W__", str(W)).replace("__H__", str(H))
            .replace("__BANNER_CSS__", banner_css)
            .replace("__IMG_CSS__", img_css))
-    title = _esc(content.get("title") or assembler.DEFAULT_TITLE)
+    from site_template import _extract_brand, _FALLBACK_BRAND
+    brand = _extract_brand(topic)
+    title = _esc(brand_hint or (brand if brand != _FALLBACK_BRAND else content.get("title") or assembler.DEFAULT_TITLE))
     root_id = ' id="app"' if stack == "vue" else ""
     files = []
     if stack == "vue":
         tail, files = _vue_tail(ctx, names)
     else:
         tail = _banner_js(ctx.banners)
+    if any('class="search"' in part for part in out):
+        tail += """<script>
+document.querySelectorAll('form.search').forEach(function(form){
+ form.addEventListener('submit',function(event){
+  event.preventDefault();
+  var q=form.elements.keyword.value.trim().toLowerCase(), count=0;
+  document.querySelectorAll('.page .list li').forEach(function(item){
+   if(item.closest('nav') || item.querySelector('img') || !item.textContent.trim())return;
+   item.hidden=!!q && !item.textContent.toLowerCase().includes(q);
+   if(!item.hidden)count++;
+  });
+  form.querySelector('input').title=q?'匹配 '+count+' 项':'显示全部';
+ });
+});
+</script>"""
     code = ("""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>

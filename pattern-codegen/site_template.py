@@ -108,6 +108,8 @@ def _clean_brand(raw):
     """清理品牌候选词；返回合法品牌或空字符串。"""
     if not isinstance(raw, str):
         return ""
+    if re.search('学号|姓名|例如|压缩包', raw):
+        return ''
     cand = raw.strip()
     cand = cand.strip(" \t\u3000“”\"'‘’「」『』《》〈〉()（）【】[]<>。，、；：!?…·—–-|/\\")
     cand = re.sub(r"[（(][^（）()]{0,20}[）)]", "", cand).strip()
@@ -146,12 +148,26 @@ def _clean_brand(raw):
     return cand
 
 
+def exam_brand(text):
+    """题头公司名优先于超链接引号和压缩包命名示例。"""
+    if re.search(r'(?:改成|改为|替换为|企业名称[：:]|公司名称[：:]|品牌名称[：:])', text):
+        return ''
+    m = re.match(r'^\s*(?:请为|为)?([\u4e00-\u9fffA-Za-z0-9·]{2,20}?公司)(?=二手车|网站|官网|[，。；\s]|$)', text)
+    if m and not re.search('学号|姓名|制作|设计|首页|要求', m[1]):
+        return m[1]
+    if '学号姓名' in text and 'model.html' in text.lower() and not re.search('(?:集团|有限公司|贸易公司|客运公司)', text):
+        return '企业名称待确认'
+    return ''
+
+
 def _extract_brand(topic):
     """从需求文本中提取品牌；失败返回默认品牌。"""
     text = topic if isinstance(topic, str) else ""
     if not text.strip():
         return _FALLBACK_BRAND
 
+    if exam_brand(text):
+        return exam_brand(text)
     # 0) “把 A 改成 B”“将 A 替换为 B”的品牌替换指令
     for m in re.finditer(
             r"(?:把|将)\s*[^，,。；;\n]{1,24}?(?:改成|改为|换成|替换成|替换为|更换成|更换为)\s*"
@@ -640,7 +656,7 @@ def _logo_footer(logo, brand):
     return f'<span class="footer-logo-box">{_emblem_svg("brand-svg footer-svg", None)}</span>'
 
 
-def _nav_link(label, index, model_exists, new_window, footer=False):
+def _nav_link(label, index, model_exists, new_window, footer=False, rules=None):
     href = "#"
     extra = ""
     if label == "首页":
@@ -658,6 +674,8 @@ def _nav_link(label, index, model_exists, new_window, footer=False):
     elif label == "联系我们" and model_exists:
         href = "model.html"
         extra = ' target="_blank" rel="noopener"'
+    if rules and label in rules:
+        href, extra = rules[label]
     attrs = []
     if index == 0 and not footer:
         attrs.append('class="is-active"')
@@ -1267,7 +1285,7 @@ def _roll_list(duplicate=False, items=None):
 
 
 def _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_assets, promo_count,
-                cities=None, industry="general", profile=None):
+                cities=None, industry="general", profile=None, rules=None):
     usedcar = industry == "usedcar"
     brand_e = _esc(brand)
     cities = list(cities or _CITIES)
@@ -1396,7 +1414,7 @@ def _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_a
     out.append('<nav class="main-nav" aria-label="主导航">')
     out.append('<ul class="nav-list">')
     for index, label in enumerate(nav):
-        out.append(f"<li>{_nav_link(label, index, model_exists, new_window)}</li>")
+        out.append(f"<li>{_nav_link(label, index, model_exists, new_window, rules=rules)}</li>")
     out.append("</ul>")
     out.append("</nav>")
     out.append("</header>")
@@ -1572,7 +1590,7 @@ def _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_a
     out.append("</div>")
     out.append('<nav class="footer-nav" aria-label="底部导航">')
     for index, label in enumerate(nav):
-        out.append(_nav_link(label, index, model_exists, new_window, footer=True))
+        out.append(_nav_link(label, index, model_exists, new_window, footer=True, rules=rules))
     out.append("</nav>")
     out.append("</div>")
     out.append('<div class="copyright">')
@@ -1619,7 +1637,9 @@ _CLASSIC_ABOUT_TITLES = {
 }
 
 
-def _classic_nav_link(label, model_exists):
+def _classic_nav_link(label, model_exists, rules=None):
+    if rules and label in rules:
+        return _nav_link(label, -1, model_exists, False, rules=rules)
     """经典门户导航规则：首页空链接；关于我们新窗口；联系我们当前页；其余空链接。"""
     text = _esc(label)
     if label == "关于我们" and model_exists:
@@ -1750,7 +1770,7 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
     out.append("</div>")
     out.append('<nav class="c-nav" aria-label="主导航"><ul>')
     for label in nav:
-        out.append(f"<li>{_classic_nav_link(label, model_exists)}</li>")
+        out.append(f"<li>{_classic_nav_link(label, model_exists, exam_links(text))}</li>")
     out.append("</ul></nav>")
     out.append("</header>")
 
@@ -1875,6 +1895,15 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
     return "\n".join(out), notes
 
 
+def exam_links(text):
+    rules = {}
+    if 'model.html' in text.lower():
+        for label, mode in re.findall(r'[“「"]([^”」"\n]{1,16})[”」"]\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页|空链接)', text):
+            rules[label] = ('#' if mode == '空链接' else 'model.html',
+                            ' target="_blank" rel="noopener"' if mode == '新窗口' else '')
+    return rules
+
+
 def build_site_page(topic, assets, files=None):
     """根据中文需求文本与本地图片清单，确定性地生成企业门户首页。
 
@@ -1912,4 +1941,4 @@ def build_site_page(topic, assets, files=None):
                     or re.search(r"经典门户|经典三栏|三栏门户|经典企业|效果图", text or "")):
         return _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_assets, profile, text)
     return _build_html(brand, nav, model_exists, new_window, logo, hero_slides, promo_assets, promo_count,
-                       cities=_pick_cities(text, brand, profile), industry=industry, profile=profile)
+                       cities=_pick_cities(text, brand, profile), industry=industry, profile=profile, rules=exam_links(text))

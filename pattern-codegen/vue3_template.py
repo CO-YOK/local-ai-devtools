@@ -77,7 +77,10 @@ def _extract(text, patterns, default, maxlen=200):
 
 def _pick_brand(topic):
     text = topic or ""
-    banned = {"首页", "关于", "企业文化", "出行咨询", "服务网络", "旅客中心", "会员中心",
+    from site_template import exam_brand
+    if exam_brand(text):
+        return exam_brand(text)
+    banned = {"网站首页", "公司简介", "联系我们", "首页", "关于", "企业文化", "出行咨询", "服务网络", "旅客中心", "会员中心",
               "导航栏", "轮播图", "效果图", "企业门户", "门户网站", "测试二", "新闻栏",
               "内容栏", "版权声明", "页面", "网页", "表单", "数据绑定", "Vue 3"}
 

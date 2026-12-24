@@ -6,6 +6,7 @@ import sys
 import io
 import ctypes
 import difflib
+import assist
 import json
 import base64
 import re
@@ -34,23 +35,7 @@ REFS = {"on": REF_BASE}
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 AI_DIR = os.path.join(ROOT, "ai")
-RUNTIME_CFG = os.path.join(AI_DIR, "runtime_config.json")
-_DEFAULT_RUNTIME = {"python": os.path.join("ai", "py312", "python.exe"),
-                    "model_dir": os.path.join("ai", "model"), "device": "cpu", "name": ""}
-
-
-def read_runtime():
-    """ai/runtime_config.json 决定用哪个模型目录、哪个 Python、CPU 还是 GPU; 没这个文件就是老的 0.5B+CPU"""
-    d = dict(_DEFAULT_RUNTIME)
-    try:
-        with open(RUNTIME_CFG, encoding="utf-8-sig") as f:
-            for k, v in json.load(f).items():
-                if k in d and v:
-                    d[k] = str(v).replace("/", os.sep)
-    except Exception:
-        pass
-    return d
-
+from runtime_settings import read_runtime, _DEFAULT_RUNTIME, RUNTIME_CFG
 
 RUNTIME = read_runtime()
 MODEL_DIR = os.path.join(ROOT, RUNTIME["model_dir"])
@@ -267,6 +252,8 @@ def skeleton_of(text):
     i = t.find(SRC_HEAD)
     if i >= 0:
         t = t[i + len(SRC_HEAD):]
+    if i >= 0 and t.strip().endswith("}"):
+        return t.strip()
     lines = t.splitlines()
     start = next((k for k, l in enumerate(lines) if l.strip().startswith("#include")), None)
     if start is None:
@@ -1506,13 +1493,13 @@ def _node_exe():
     return _NODE["path"]
 
 
-def check_js_syntax(code):
+def check_js_syntax(code, standalone=False):
     """内联脚本过一遍 node --check。语法错的脚本整段不执行，页面看着有结构其实全废，
     而正则验收看不出来（实测 0.5B 会写出 duration: 2s 这种带单位的数字）。"""
     node = _node_exe()
     if not node:
         return []
-    scripts = [b for b in _inline_scripts(code) if b.strip()]
+    scripts = [code] if standalone else [b for b in _inline_scripts(code) if b.strip()]
     if not scripts:
         return []
     out = []
@@ -2658,7 +2645,12 @@ def build_prompt(mode, text, assets=None):
     refs = collect_refs(mode, search_text)
     kb_txt, bank_txt = refs_block(refs, mode, search_text)
     asset_txt = assets_block(assets) if mode in WEBISH or mode == "css" else ""
-    user_txt = (p["user"] + prompt_text + kb_txt
+    organized = prompt_text
+    if mode != "qa" and SRC_HEAD not in text and len(prompt_text) < 1400:
+        tasks = assist.split_tasks(prompt_text)
+        if 3 <= len(tasks) <= 12 and not re.search(r"[{};]|#include|<\w|(?:^|\n)\s*\d+[.、)]",prompt_text):
+            organized = "逐项实现，合成一份代码：\n" + "\n".join(f"{i}. {t}" for i,t in enumerate(tasks,1))
+    user_txt = (p["user"] + organized + kb_txt
                 + "\n\n回答前核对：\n- "
                 + "\n- ".join(anti_error_rules(mode, prompt_text)))
     if hints:
@@ -2848,7 +2840,7 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
     form = detect_form(mode, text)
     if img_miss is None:
         img_miss = check_images(code, names) if mode in WEBISH else []
-    js_miss = check_js_syntax(code) if mode in WEBISH else []
+    js_miss = check_js_syntax(code, standalone=mode == "js") if mode in WEBISH or mode == "js" else []
     misses = _dedup(js_miss + check_code(mode, text, code) + img_miss
                     + check_cross(mode, code, files, names)
                     + check_asset_usage(mode, text, code, assets))[:4]
@@ -2867,7 +2859,17 @@ def check_only(mode, text, code, files=None, names=None, refs=None, img_miss=Non
             key = sample_anchor(text) or key
         fed = bool((key or {}).get("input"))
         # 编译器已经把"能编译但结果必错"的那几类喊出来了, 接回来当验收信号比再写十条正则靠谱
-        st, errs, cmiss, rstate, rout = build_c(code, ".c", stdin=(key or {}).get("input", ""))
+        probe = code
+        expected_body = simple_return(mode, text)
+        if expected_body and code.startswith(expected_body):
+            # 单函数卷面无需提交 main。仅在编译副本中添加独立断言入口。
+            name = re.match(r"int\s+(\w+)", expected_body).group(1)
+            if name != "main":
+                answers = (5, -2, 0) if "+" in expected_body else (6, -3, 0)
+                tests = [f"{name}({a},{b}) != ({v})" for (a,b),v in zip(((2,3),(-3,1),(0,0)),answers)]
+                probe += "\nint main(void){ return " + " || ".join(tests) + "; }"
+                key = None
+        st, errs, cmiss, rstate, rout = build_c(probe, ".c", stdin=(key or {}).get("input", ""))
         comp = {"state": st, "errors": errs, "warnings": cmiss}
         run = {"state": rstate, "stdout": rout[:600], "key": (key or {}).get("id") or "",
                "expected": ((key or {}).get("expected") or "")[:300], "missing": [], "match": None}
@@ -3024,6 +3026,28 @@ def pick_round(b1, b2):
 
 
 
+def simple_return(mode, text):
+    """仅处理题意明确、函数体只有一个 return 的二元整数运算。"""
+    form = detect_form(mode, text)
+    if form not in ("fill", "fix") or SRC_HEAD not in text:
+        return None
+    prompt, src = text.split(SRC_HEAD, 1)
+    src = src.strip()
+    ops = [op for pattern, op in ((r"之和|求和|的和|相加", "+"),
+                                   (r"之积|乘积|相乘", "*")) if re.search(pattern, prompt)]
+    if len(ops) != 1 or re.search("不要|不能|不允许|禁止|绝对值|平方|取模|平均|最大|最小", prompt):
+        return None
+    match = re.fullmatch(r"int\s+\w+\s*\(\s*int\s+(\w+)\s*,\s*int\s+(\w+)\s*\)\s*\{\s*return\s+([^;]+?)(?:\s*;\s*\})", src)
+    if not match:
+        return None
+    a, b, expr = match.groups()
+    if form == "fill" and not re.fullmatch("_{3,}", expr):
+        return None
+    if form == "fix" and not re.fullmatch(re.escape(a)+r"\s*[-+*/]\s*"+re.escape(b), expr):
+        return None
+    return src[:match.start(3)] + a + " " + ops[0] + " " + b + src[match.end(3):]
+
+
 def fixed_output(mode, text):
     if mode != "c":
         return
@@ -3114,7 +3138,7 @@ def do_generate(mode, text, files=None, auto_retry=True, names=None, base=None, 
         return site_result(text, files, assets)
     if mode == "vuedemo":
         return vuedemo_result(text, files, assets)
-    literal = fixed_output(mode, text)
+    literal = simple_return(mode, text) or fixed_output(mode, text)
     if literal:
         return finish(mode, text, literal, 0, False, [])
     if assembler is not None:
@@ -3165,7 +3189,7 @@ def full_rewrite_prompt(mode, text, code, target, instruction):
             "\n输出修改后的完整代码（只改这一处，其余一行不动；不要 ``` 围栏、不要解释）。")
 
 
-def do_rewrite(mode, text, code, target, instruction="", files=None, names=None, refs=None):
+def do_rewrite(mode, text, code, target, instruction="", files=None, names=None, refs=None, offset=None):
     """重写选中的片段：先试「只出替换片段」；0.5B 看到大围栏经常整份照抄，
     抄就退一步让它整份重出（改对整份的实测比改片段靠谱）。两条路都跑同一套验收，
     C 编译不过时带报错原文再补一轮。改动范围由浮窗预览的改动行高亮兜底。"""
@@ -3181,10 +3205,17 @@ def do_rewrite(mode, text, code, target, instruction="", files=None, names=None,
             return None, None, "模型没有改动这段代码（输出和原片段一样）"
         if target in rep and len(rep) > len(target) + 20:
             return None, None, "模型把整段代码都抄回来了，不是只改这一小段；把选区选小一点再试"
-        new_code = code.replace(target, rep, 1)
+        start = code.index(target) if offset is None else offset
+        new_code = code[:start] + rep + code[start+len(target):]
+        if offset is not None:
+            risk = assist.rewrite_risk(mode, code, new_code, target, rep)
+            if risk:
+                return None, None, risk
         return rep, (new_code,) + check_only(mode, text, new_code, files, names, refs), ""
 
     def full_try(prompt):
+        if offset is not None:
+            return None, None, "无法仅重写选区，已保留原文"
         rep2 = extract_code(_box_ai_gen(REWRITE_SYSTEM_FULL, prompt, fcap))
         if not rep2:
             return None, None, "模型没有返回内容"
@@ -3195,7 +3226,7 @@ def do_rewrite(mode, text, code, target, instruction="", files=None, names=None,
     rep, res, why = attempt(extract_snippet(
         _box_ai_gen(REWRITE_SYSTEM, rewrite_prompt(mode, text, code, target, ask), cap)))
     scope = "snippet"
-    if res is None:
+    if res is None and offset is None:
         rep, res, why = full_try(full_rewrite_prompt(mode, text, code, target, ask))
         scope = "full"
     if res is None:
@@ -3226,6 +3257,12 @@ def do_rewrite(mode, text, code, target, instruction="", files=None, names=None,
         if res3 is not None and (res3[2].get("state") == "ok" or len(res3[1]) < len(res[1])):
             rep, res, scope, retried = rep3, res3, "full", True
     new_code, misses, comp, run, plan, form = res
+    if offset is not None:
+        reason = assist.rewrite_risk(mode, code, new_code, target, rep)
+        if any(item.startswith("脚本语法错误") for item in misses):
+            return {"ok":False,"reason":"改写后脚本语法错误，已保留原文"}
+        if reason or comp.get("state") == "error":
+            return {"ok":False,"reason":reason or "改后编译失败，已保留原文"}
     return {"ok": True, "code": new_code, "replacement": rep, "scope": scope,
             "misses": misses, "adds": miss_adds(misses), "compile": comp, "run": run,
             "plan": plan, "form": form, "retried": retried,
@@ -3294,7 +3331,7 @@ def do_generate_stream(mode, text, emit, files=None, auto_retry=True, names=None
         result = vuedemo_result(text, files, assets)
         emit(result["code"])
         return result
-    literal = fixed_output(mode, text)
+    literal = simple_return(mode, text) or fixed_output(mode, text)
     if literal:
         emit(literal)
         return finish(mode, text, literal, 0, False, [])
@@ -3449,7 +3486,7 @@ def preview_page():
         try:
             with open(os.path.join(ROOT, "assets", runtime), "r", encoding="utf-8") as f:
                 payload = f.read()
-            code = pat.sub(lambda m, p=payload: "<script>" + p + "</script>", code, count=1)
+            code = pat.sub(lambda m, p=payload: ' <script src="data:text/javascript;base64,' + base64.b64encode(p.encode("utf-8")).decode("ascii") + '"></script>', code, count=1)
         except OSError:
             pass
     code = rewrite_preview_assets(code)
@@ -3857,6 +3894,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             files = clean_files(req.get("files"))
             names = clean_names(req.get("names"))
+            if route == "/api/check" and mode == "c" and req.get("repair_only") is True:
+                if not _gen_lock.acquire(blocking=False):
+                    self._send_json({"ok": False, "reason": "后端正在处理其他任务"},503)
+                    return
+                try:
+                    fixed, summary, diagnostics = assist.repair_c(code, compile_check)
+                    self._send_json({"ok":True,"code":fixed,"summary":summary,"diagnostics":diagnostics})
+                except Exception as exc:
+                    self._send_json({"ok":False,"reason":str(exc)[:200]})
+                finally:
+                    _gen_lock.release()
+                return
             if route == "/api/check":
                 REFS["on"] = REF_BASE and req.get("refs", True) is not False
                 refs = collect_refs(mode, text)
@@ -3872,8 +3921,12 @@ class Handler(BaseHTTPRequestHandler):
             if not target.strip():
                 self._send_json({"ok": False, "reason": "没选中要重写的代码"}, 400)
                 return
+            offset = req.get("offset")
+            if offset is not None and (type(offset) is not int or offset < 0 or not code.startswith(target, offset)):
+                self._send_json({"ok": False, "reason": "选区已经变化"})
+                return
             cnt = code.count(target)
-            if cnt != 1:
+            if offset is None and cnt != 1:
                 self._send_json({"ok": False, "reason": "选中的片段在代码里出现 %d 次，没法唯一定位；选长一点或重新复制" % cnt})
                 return
             if AI["state"] != "ready":
@@ -3886,7 +3939,7 @@ class Handler(BaseHTTPRequestHandler):
             refs = collect_refs(mode, text)
             try:
                 self._send_json(do_rewrite(mode, text, code, target, str(req.get("instruction") or ""),
-                                           files, names, refs))
+                                           files, names, refs, offset=offset))
             except Exception:
                 self._send_json({"ok": False, "reason": traceback.format_exc(limit=3)[:400]}, 500)
             finally:
@@ -3908,7 +3961,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         # 填空/改错卷面的骨架：浮窗把注释块下面的正文一起送上来，常规题不会并进去
         text = with_src(text, req.get("src"))
-        if mode not in ("site", "vuedemo") and AI["state"] != "ready":
+        boxes = mode == "web" and req.get("style") == "boxes"
+        if boxes and (assembler is None or not isinstance(req.get("boxspec"),dict) or not req["boxspec"].get("boxes")):
+            self._send_json({"ok":False,"reason":"缺少盒模型布局"},400)
+            return
+        if not boxes and mode not in ("site", "vuedemo") and AI["state"] != "ready":
             self._send_json({"ok": False, "reason": "AI 还没就绪",
                              "state": AI["state"]}, 503)
             return

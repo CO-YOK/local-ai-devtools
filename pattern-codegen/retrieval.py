@@ -249,7 +249,12 @@ def search(query, use=None, kind=None, source=None, top_k=None, budget=None, min
     room = budget if budget is not None else max(s["budget"] for s in srcs)
     floor = min_score if min_score is not None else max(s["min_score"] for s in srcs)
     out, used = [], 0
-    for s, d in _rank(_query_vec(query, idf), docs, vecs, cap, floor):
+    concepts = concept_ids(query) if use == "qa" else set()
+    ranked = _rank(_query_vec(query, idf), docs, vecs, len(docs), 0 if concepts else floor)
+    if concepts:
+        ranked = [(max(score, 0.56) if d["id"] in concepts else score, d) for score,d in ranked]
+        ranked = sorted((pair for pair in ranked if pair[0] >= floor),key=lambda pair:-pair[0])
+    for s, d in ranked[:cap]:
         e = {k: d[k] for k in ENTRY_KEYS}
         e["score"] = round(s, 3)
         size = len(e["topic"]) + len(e["text"]) + len(e["ref"]) + sum(len(p) for p in e["points"])
@@ -264,6 +269,25 @@ def search(query, use=None, kind=None, source=None, top_k=None, budget=None, min
         out.append(e)
         used += size
     return out
+
+
+# 同义词只补问答召回，不降低代码题库的样例匹配阈值。
+CONCEPTS = (
+    (r"质数|素数判断|判(?:断)?素数", "c-prime.md"),
+    (r"最高分|最低分|求最值|最大数|最小数|最大值|最小值", "c-max-min.md"),
+    (r"折半(?:搜索|查找)|二分(?:搜索|查找)", "c-binary-search.md"),
+    (r"冒泡法|冒泡排序|bubble.?sort", "c-bubble-sort.md"),
+    (r"弹性(?:盒子?|布局)|flexbox", "web-flex.md"),
+    (r"网格(?:排版|布局)|css.?grid", "web-grid.md"),
+    (r"双向(?:数据)?绑定|v-model", "web-vue-vmodel.md"),
+    (r"侦听器|监听器|vue.?watch", "web-vue-watch.md"),
+)
+
+def concept_ids(query):
+    web = re.search(r"网页|javascript|\bjs\b|vue|css|html",query,re.I)
+    c = re.search(r"C语言|\bscanf\b|\bprintf\b",query,re.I)
+    return {key for pattern,key in CONCEPTS if re.search(pattern,query,re.I)
+            and not (web and key.startswith("c-") or c and key.startswith("web-"))}
 
 
 def kb_search(query, **kw):

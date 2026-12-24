@@ -2,7 +2,7 @@
   "name": "box-editor",
   "displayName": "盒模型编辑器",
   "description": "在 VS Code 面板里摆盒模型并存成 boxes.json，逐个盒模型下 AI 指令生成内容，一键把盒模型导出成 HTML / Vue 网页文件。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "co-yok",
   "engines": {
     "vscode": "^1.74.0"
@@ -64,7 +64,7 @@
       "properties": {
         "boxEditor.toolDir": {
           "type": "string",
-          "default": "G:\\Tools\\pattern-codegen",
+          "default": "G:\\Tools\\pattern-codegen-merged",
           "scope": "machine",
           "markdownDescription": "AI 后端与渲染器所在目录（须含 `server.py`、`box_render.py`、`ai\\py312\\python.exe`）。"
         },

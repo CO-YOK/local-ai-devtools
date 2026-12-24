@@ -3,6 +3,7 @@
     // 页面被塞进 VS Code 面板后没有服务器可 fetch：把页面原有的两个接口转给扩展端，
     // 其余行为（画布、填充、框选、排列、AI 面板）一个字都不改。
     const vscode = acquireVsCodeApi();
+    window.sendBrand = brand => vscode.postMessage({type:'designLogo',brand});
     const init = window.__boxEditorInit || {};
     let seq = 0;
     const pending = new Map();

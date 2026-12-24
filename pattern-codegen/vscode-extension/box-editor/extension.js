@@ -82,6 +82,11 @@ function openPanel(dir) {
 
 async function onMessage(m) {
     if (!m || typeof m !== 'object' || !panel) return;
+    if (m.type === 'designLogo') {
+        try { await vscode.commands.executeCommand('logoFloater.design', String(m.brand || '').slice(0,32)); }
+        catch { vscode.window.showErrorMessage('请安装 Logo 浮窗 0.2.0 或更高版本'); }
+        return;
+    }
     if (m.type === 'fetch') {
         try {
             const route = String(m.url || '').split('?')[0];
@@ -131,8 +136,8 @@ function requestSpec() {
 function startBackend() {
     const dir = toolDir();
     const launcher = path.join(dir, '启动后端.py');
-    const py = path.join(dir, 'ai', 'py312', 'python.exe');
-    if (!fs.existsSync(launcher) || !fs.existsSync(py)) return false;
+    const py = host.pickPython(dir);
+    if (!fs.existsSync(launcher) || (py !== 'python' && !fs.existsSync(py))) return false;
     spawn(py, [launcher], {
         cwd: dir, detached: true, stdio: 'ignore', windowsHide: true
     }).unref();
@@ -227,6 +232,7 @@ async function exportHtml() {
         { label: 'Vue', value: 'vue', description: 'Vue 2 写法，会带上运行库文件' }
     ], { placeHolder: '导出成哪种' });
     if (!pick) return;
+    const topic = String(got.spec.requirement || '').slice(0,8000);
     const dir = got.dir || storedDir() || '';
     const target = await vscode.window.showSaveDialog({
         defaultUri: vscode.Uri.file(path.join(dir || (vscode.workspace.workspaceFolders
@@ -240,7 +246,7 @@ async function exportHtml() {
         title: '正在导出网页…'
     }, () => host.renderToFile({
         toolDir: toolDir(),
-        spec: got.spec,
+        spec: got.spec, topic,
         stack: pick.value,
         out: target.fsPath
     }));

@@ -96,6 +96,7 @@ button.main:disabled { background: var(--bx-main-bg); opacity: .5; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 1px solid var(--bx-focus); outline-offset: -1px; }
 main { display: flex; align-items: flex-start; gap: 12px; padding: 12px; }
 #stage { flex: 1; overflow: auto; background: var(--bx-stage); padding: 16px; border-radius: 4px; }
+#canvas::before {content:"";position:absolute;inset:0;pointer-events:none;background:var(--trace,none) center/100% 100% no-repeat;opacity:var(--trace-opacity,.55)}
 #canvas { position: relative; margin: 0 auto; background-color: var(--bx-page); background-image: linear-gradient(var(--bx-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bx-grid) 1px, transparent 1px); background-size: 20px 20px; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
 .box { position: absolute; border: 1px solid var(--bx-accent); background: rgba(47, 111, 208, var(--bx-alpha)); cursor: move; }
 .box.kid { border-color: var(--bx-kid); background: rgba(47, 157, 107, var(--bx-alpha)); }
@@ -169,11 +170,17 @@ body.vscode-dark .hd, body.vscode-high-contrast .hd { background: #fff; }
     <button id="btnLoad">读取</button>
     <button id="btnSave" class="main">保存</button>
     <button id="btnExport">导出 JSON</button>
+    <label>底图<input id="traceFile" type="file" accept="image/jpeg,image/png,image/webp" style="width:96px"></label>
+    <input type="range" id="traceOpacity" aria-label="底图不透明度" min="0" max="100" value="55" style="width:76px">
     <button id="btnClear">清空</button>
 </div>
 <main>
     <div id="stage"><div id="canvas"></div></div>
     <div id="side">
+        <details style="padding:8px"><summary>题目与品牌</summary>
+        <textarea id="examTopic" rows="5" style="width:100%" placeholder="粘贴题目，可补充 导航：网站首页、公司简介、联系我们。"></textarea>
+        <input id="brandInput" maxlength="32" placeholder="核对企业名"><button id="designLogo">设计 Logo</button>
+        </details>
         <h2 id="lyHead"><span>图层</span><span class="caret">▾</span></h2>
         <div id="layers"></div>
         <p id="pickTip">按住 Ctrl 点选，或在画布空白处拖出选框多选（可跨父级）</p>
@@ -250,6 +257,20 @@ body.vscode-dark .hd, body.vscode-high-contrast .hd { background: #fff; }
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $('canvas');
+$('traceFile').onchange=()=>{
+    const file=$('traceFile').files[0];
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=()=>canvas.style.setProperty('--trace','url("'+reader.result+'")');
+    reader.readAsDataURL(file);
+};
+$('traceOpacity').oninput=e=>canvas.style.setProperty('--trace-opacity',e.target.value/100);
+$('examTopic').oninput=e=>{
+    const t=e.target.value.trim();
+    const m=t.match(/(?:企业名称|公司名称|品牌名)[：:]\s*([\u4e00-\u9fffA-Za-z0-9·]{2,32})/) || t.match(/^(?:请为|为)?([\u4e00-\u9fffA-Za-z0-9·]{2,20}?公司)(?=二手车|网站|官网|[，。；\s]|$)/);
+    $('brandInput').value=m&&!/学号|姓名|首页|例如|制作|设计/.test(m[1])?m[1]:'';
+};
+$('designLogo').onclick=()=>window.sendBrand($('brandInput').value.trim());
 const MIN = 8;
 const MAX_BOXES = 300;
 const totalCount = () => S.boxes.reduce((n, b) => n + 1 + b.children.length, 0);
@@ -343,7 +364,11 @@ function spec() {
         if (b.children.length) o.children = b.children.map(one);
         return o;
     };
-    return { page: { w: S.page.w, h: S.page.h }, boxes: S.boxes.map(one) };
+    const result={page:{w:S.page.w,h:S.page.h},boxes:S.boxes.map(one)};
+    const brand=$('brandInput').value.trim(), requirement=$('examTopic').value.trim();
+    if(brand)result.brand=brand;
+    if(requirement)result.requirement=requirement;
+    return result;
 }
 
 function grow(r, dir, k) {
@@ -1269,6 +1294,8 @@ function parseSpec(sp) {
 function applySpec(sp) {
     const p = parseSpec(sp);
     if (p.err) return p.err;
+    $('examTopic').value=sp.requirement||sp.topic||'';
+    $('brandInput').value=sp.brand||'';
     S.page.w = p.page.w;
     S.page.h = p.page.h;
     S.boxes = p.boxes;
@@ -1400,6 +1427,8 @@ $('btnClear').addEventListener('click', () => {
     S.picks = [];
     render();
     syncForm();
+    $('examTopic').value=$('brandInput').value=$('traceFile').value='';
+    canvas.style.removeProperty('--trace');
     msg('已清空');
 });
 $('fName').addEventListener('input', e => {

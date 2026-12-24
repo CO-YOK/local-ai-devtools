@@ -1,4 +1,5 @@
-import tkinter as t, threading,queue,os,shutil,filecmp
+import tkinter as t, threading,queue
+from vue_assets import ensure_vue_runtime
 from tkinter import ttk,filedialog
 from tkinter.scrolledtext import ScrolledText
 import offline_engine as ai
@@ -163,19 +164,7 @@ def save():
     if path:
         try:
             if mode()=="vue":
-                source=os.path.join(os.path.dirname(os.path.abspath(__file__)),"assets")
-                target=os.path.join(os.path.dirname(path),"assets")
-                os.makedirs(target,exist_ok=True)
-                runtime="vue-2.7.16.min.js"
-                src=os.path.join(source,runtime)
-                dst=os.path.join(target,runtime)
-                if os.path.exists(dst) and not filecmp.cmp(src,dst,shallow=False):
-                    raise OSError("保存位置已有不同版本的 Vue 文件，请换一个保存文件夹。")
-                if not os.path.exists(dst): shutil.copy2(src,dst)
-                license_src=os.path.join(source,"VUE-LICENSE.txt")
-                license_dst=os.path.join(target,"VUE-LICENSE.txt")
-                if os.path.exists(license_src) and not os.path.exists(license_dst):
-                    shutil.copy2(license_src,license_dst)
+                ensure_vue_runtime(path)
             with open(path,"w",encoding="utf8") as f:f.write(get(code))
         except OSError as e:put(out,str(e))
 def button(f,label,fn,blue=False):

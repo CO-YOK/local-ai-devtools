@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """AI 浮窗: 监听 .c/.html 文件开头的题面注释, 自动生成参考代码, 半透明只读浮窗显示, Alt+Q 全局显隐;
-注释下面已有完整代码时, 改注释保存就直接回写文件(旧文件备份到 ai浮窗_backup\\)"""
+网页手动回写，C/C++ 单独保留自动替换开关。"""
 import os
 import sys
 import io
@@ -12,8 +12,10 @@ import ctypes
 import threading
 import subprocess
 import shutil
-import filecmp
+from vue_assets import ensure_vue_runtime
+from runtime_settings import backend_python
 import difflib
+import assist
 import base64
 import webbrowser
 import urllib.request
@@ -42,7 +44,7 @@ DEFAULT_CFG = {
     "style": "css",
     "auto_replace": True,
     "pos": [120, 120],
-    "size": [560, 600],
+    "size": [780, 720],
     "refs_on": True
 }
 
@@ -94,10 +96,10 @@ def read_source(path):
 HTML_EXTS = (".html", ".htm")
 JS_EXTS = (".js", ".mjs")
 STYLE_NAME = {"css": "HTML+CSS", "plain": "纯 HTML", "split": "外链分文件", "vue": "Vue 2",
-              "vue3": "Vue 3", "vuedemo": "Vue 演示模板", "site": "企业模板·多行业"}
+              "vue3": "Vue 3", "vuedemo": "Vue 演示模板", "site": "企业模板·多行业", "boxes": "盒模型"}
 LABEL_STYLE = {v: k for k, v in STYLE_NAME.items()}
 MODE_BY_STYLE = {"css": "web", "plain": "web_plain", "split": "web_split", "vue": "web",
-                 "vue3": "web", "vuedemo": "vuedemo", "site": "site"}
+                 "vue3": "web", "vuedemo": "vuedemo", "site": "site", "boxes": "web"}
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif")
 
 
@@ -110,28 +112,6 @@ def lang_by_ext(ext):
     if e in JS_EXTS:
         return "js"
     return "c"
-
-
-def ensure_vue_runtime(html_path, runtime="vue-2.7.16.min.js"):
-    """随 Vue 页面一起放置本地运行库，不覆盖用户已有的不同文件。
-    runtime 可以是 vue-2.7.16.min.js 或 vue3.js。"""
-    source_dir = os.path.join(TOOL_DIR, "assets")
-    target_dir = os.path.join(os.path.dirname(os.path.abspath(html_path)), "assets")
-    source = os.path.join(source_dir, runtime)
-    target = os.path.join(target_dir, runtime)
-    if not os.path.isfile(source):
-        raise OSError("软件目录里缺少 Vue 离线运行库：" + runtime)
-    os.makedirs(target_dir, exist_ok=True)
-    if os.path.exists(target):
-        if not filecmp.cmp(source, target, shallow=False):
-            raise OSError("目标目录已有不同版本的 Vue 文件，未覆盖")
-    else:
-        shutil.copy2(source, target)
-    if runtime.startswith("vue-2"):
-        license_source = os.path.join(source_dir, "VUE-LICENSE.txt")
-        license_target = os.path.join(target_dir, "VUE-LICENSE.txt")
-        if os.path.isfile(license_source) and not os.path.exists(license_target):
-            shutil.copy2(license_source, license_target)
 
 
 def runtime_for_code(code):
@@ -609,6 +589,8 @@ def write_back(path, head_end, lang, code, force=False):
     except UnicodeEncodeError:
         enc, data = "utf-8-sig", new_text.encode("utf-8-sig")
     name = backup_file(path, raw)
+    if not name:
+        return "备份失败，没回写"
     with open(path, "wb") as f:
         f.write(data)
     log_err("回写 %s (%s)，旧文件备份 %s" % (os.path.basename(path), enc, name or "失败"))
@@ -660,21 +642,6 @@ def server_up(require_ready=True):
         return False, "off"
 
 
-def backend_python():
-    """后端用哪个 Python：ai/runtime_config.json 里写的优先（GPU 环境），没有就老的 py312"""
-    cand = os.path.join(TOOL_DIR, "ai", "py312", "python.exe")
-    try:
-        with open(os.path.join(TOOL_DIR, "ai", "runtime_config.json"), encoding="utf-8") as f:
-            p = str(json.load(f).get("python", "")).replace("/", os.sep)
-        if p:
-            full = p if os.path.isabs(p) else os.path.join(TOOL_DIR, p)
-            if os.path.isfile(full):
-                return full
-    except Exception:
-        pass
-    return cand
-
-
 DEV_PYTHON = {"cpu": os.path.join("ai", "py312", "python.exe"),
               "cuda": os.path.join("ai", "py312-cuda", "Scripts", "python.exe")}
 RUNTIME_PATH = os.path.join(TOOL_DIR, "ai", "runtime_config.json")
@@ -692,7 +659,7 @@ def set_runtime_device(device, path=None):
     except Exception:
         d = {"model_dir": "ai/model", "name": ""}
     want = "cuda" if str(device).upper() == "GPU" else "cpu"
-    py = DEV_PYTHON[want]
+    py = d.get("python_" + want) or DEV_PYTHON[want]
     if not os.path.isfile(os.path.join(base, py)):
         return False, ("没找到 CUDA 环境（%s）。按《迁移部署文档》「想换成 GPU / 更大模型」装好后这里才能切。" % py)
     d["device"] = want
@@ -860,6 +827,11 @@ def call_generate(topic, mode, style=None, on_piece=None, files=None, names=None
     body = {"mode": mode, "text": topic}
     if refs is False and mode != "qa":
         body["refs"] = False
+    if style == "boxes":
+        if not base_dir:
+            raise ValueError("请先绑定与 boxes.json 同目录的 HTML 文件")
+        body["boxspec"] = assist.read_boxes(base_dir)
+        body["stack"] = "vue" if re.search("vue", topic, re.I) else "html"
     if style:
         body["style"] = style
     if files:
@@ -965,9 +937,11 @@ def call_check(mode, topic, code, files=None, names=None, base_dir=None, refs=Tr
 
 
 def call_rewrite(mode, topic, code, target, instruction="", files=None, names=None, base_dir=None,
-                 refs=True):
+                 refs=True, offset=None):
     """只重写选中的片段：后端只让模型出替换片段、拼回全文并验收，返回 {code(新全文), replacement, misses, ...}"""
     body = {"mode": mode, "text": topic, "code": code, "target": target, "instruction": instruction}
+    if offset is not None:
+        body["offset"] = offset
     if files:
         body["files"] = files
     if names:
@@ -1003,7 +977,7 @@ def backup_file(path, raw=None, tag="", record=True):
             with open(path, "rb") as f:
                 raw = f.read()
         os.makedirs(BACKUP_DIR, exist_ok=True)
-        name = time.strftime("%Y%m%d-%H%M%S") + "-" + tag + os.path.basename(path)
+        name = time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns()) + "-" + tag + os.path.basename(path)
         with open(os.path.join(BACKUP_DIR, name), "wb") as f:
             f.write(raw)
         for old in sorted(x for x in os.listdir(BACKUP_DIR) if x != "index.json")[:-40]:
@@ -1059,8 +1033,6 @@ def make_companion_vue_page(html_path, topic=None):
         comment = "<!-- 题目：" + topic.replace("-->", "—>") + " -->\n"
         with open(target, "w", encoding="utf-8", newline="\n") as f:
             f.write(comment + code)
-        # model.html 生成后，顺手给当前首页加一个入口，用户从 index 里点一下就能打开它
-        ensure_index_links_model(path)
         msg = ("已覆盖配套页 model.html（原文件已备份）" if existed else "已生成配套页 model.html")
         if notes:
             msg += " · " + " · ".join(notes[:3])
@@ -1068,76 +1040,6 @@ def make_companion_vue_page(html_path, topic=None):
         return msg, True
     except Exception as e:
         return "生成配套页失败：" + str(e)[:120], False
-
-
-def auto_make_model_if_needed(topic, write_result, watch_path):
-    """首页回写成功后，如果题面里同时要求 model.html 或 Vue，就自动补配套 Vue 页。
-    返回空字符串（未触发）或状态文字。"""
-    if not re.search(r"model\.html|vue", topic or "", re.I):
-        return ""
-    if not str(write_result or "").startswith("已回写"):
-        return ""
-    path = str(watch_path or "")
-    if not path.lower().endswith((".html", ".htm")):
-        return ""
-    if os.path.basename(path).lower() == "model.html":
-        return ""
-    msg, ok = make_companion_vue_page(path, topic)
-    if ok:
-        return "已按题面自动生成配套 model.html"
-    return "自动生成 model.html 未完成：" + (msg or "未知原因")
-
-
-def ensure_index_links_model(index_path):
-    """已有首页还没有指向 model.html 的链接时，把导航里的“二手车资讯/……/会员中心”
-    这类入口改成 href="model.html"；不额外塞悬浮链接。返回是否真的写了文件（写前备份）。"""
-    path = str(index_path or "")
-    if not path or not os.path.isfile(path) or not path.lower().endswith((".html", ".htm")):
-        return False
-    try:
-        with open(path, "rb") as f:
-            raw = f.read()
-        enc = detect_enc(raw)
-        text = raw.decode(enc)
-    except Exception:
-        return False
-    labels = {"二手车资讯", "二手车咨询", "汽车资讯", "出行咨询", "旅客中心", "会员中心", "联系我们"}
-    pieces, last, changed = [], 0, False
-    for m in re.finditer(r'<a\b([^>]*)>(.*?)</a>', text, re.I | re.S):
-        inner = re.sub(r"<[^>]+>", "", m.group(2))
-        inner = re.sub(r"\s+", "", inner)
-        if inner not in labels:
-            continue
-        attrs = m.group(1)
-        href_m = re.search(r'href\s*=\s*(["\'])([^"\']*)\1', attrs, re.I)
-        if href_m and href_m.group(2).strip() not in ("", "#"):
-            continue
-        if href_m:
-            new_attrs = attrs[:href_m.start()] + 'href="model.html"' + attrs[href_m.end():]
-        else:
-            new_attrs = attrs + ' href="model.html"'
-        if inner == "联系我们" and not re.search(r"\btarget\s*=", new_attrs, re.I):
-            new_attrs += ' target="_blank" rel="noopener"'
-        pieces.append(text[last:m.start()])
-        pieces.append("<a" + new_attrs + ">" + m.group(2) + "</a>")
-        last = m.end()
-        changed = True
-    if not changed:
-        return False
-    new_text = "".join(pieces) + text[last:]
-    try:
-        data = new_text.encode(enc)
-    except UnicodeEncodeError:
-        enc, data = "utf-8-sig", new_text.encode("utf-8-sig")
-    if not backup_file(path, raw=raw, tag="加Vue入口前-"):
-        return False
-    try:
-        with open(path, "wb") as f:
-            f.write(data)
-    except OSError:
-        return False
-    log_err("自动把 %s 的导航入口指向 model.html" % os.path.basename(path))
-    return True
 
 
 _BRAND_SKIP = {
@@ -1324,7 +1226,7 @@ def main():
         win.attributes("-alpha", cfg["alpha"])
     except Exception:
         pass
-    win.configure(bg="#14161a")
+    win.configure(bg="#111927")
     w, h = cfg.get("size", DEFAULT_CFG["size"])
     x, y = cfg.get("pos", DEFAULT_CFG["pos"])
     win.geometry(f"{w}x{h}+{x}+{y}")
@@ -1371,13 +1273,13 @@ def main():
         except Exception:
             scale = 1.0
         out = os.path.join(TOOL_DIR, "ai浮窗_ocr.json")
-        shot = os.path.join(TOOL_DIR, "ai浮窗_shot.png")
+        shot = None
         ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
         args = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", os.path.join(TOOL_DIR, "ocr_screen.ps1"),
                 "-X", str(int(x * scale)), "-Y", str(int(y * scale)),
                 "-W", str(int(w * scale)), "-H", str(int(h * scale)),
-                "-Out", out, "-Shot", shot]
+                "-Out", out]
 
         def work():
             try:
@@ -1386,7 +1288,9 @@ def main():
                 except FileNotFoundError:
                     pass
                 proc = subprocess.run(args, capture_output=True, timeout=90)
-                if proc.returncode != 0 and not os.path.isfile(out):
+                if proc.returncode == 2:
+                    raise RuntimeError("未安装 Windows OCR 语言包")
+                if proc.returncode != 0:
                     detail = proc.stderr.decode("utf-8", "replace")[-180:]
                     raise RuntimeError("Windows OCR 未完成。" + detail)
                 with open(out, encoding="utf-8-sig") as f:
@@ -1394,15 +1298,15 @@ def main():
                 if not isinstance(rows, list):
                     raise RuntimeError("OCR 返回格式无效")
             except Exception as e:
-                post(lambda: lbl_status.config(text="识别失败：" + str(e)[:100], fg="#e07b6c"))
+                post(lambda e=e: lbl_status.config(text="识别失败：" + str(e)[:100], fg="#e07b6c"))
                 return
-            if not rows and not os.path.isfile(shot):
+            if not rows:
                 post(lambda: lbl_status.config(text="没识别到文字，请选大一点或更清晰的区域", fg="#e8a04c"))
                 return
             blocks = "\n".join(
-                f"[{r.get('x',0)},{r.get('y',0)} {r.get('w',0)}x{r.get('h',0)}] " + ocr_cjk_clean(str(r.get("t", "")))
+                f"[{r.get('x',0)},{r.get('y',0)} {r.get('w',0)}x{r.get('h',0)}] " + assist.clean_ocr(str(r.get("t", "")))
                 for r in rows if str(r.get("t", "")).strip())
-            if not blocks.strip() and not os.path.isfile(shot):
+            if not blocks.strip():
                 post(lambda: lbl_status.config(text="OCR 没有识别到可用文字", fg="#e8a04c"))
                 return
             post(lambda: show_ocr_review(blocks, len(rows), shot))
@@ -1410,23 +1314,23 @@ def main():
         threading.Thread(target=work, daemon=True).start()
 
     def show_ocr_review(blocks, count, shot=None):
-        """识别出的文字当题面：C / 样式 / 脚本模式自动切问答生成答案（命中本地题库时秒回）；
-        网页模式按当前网页风格出码，只展示不回写。
-        shot 是同一块区域的截图：能认出整页版式时后端按效果图量出来的尺寸拼。"""
-        clean_text = re.sub(r"(?m)^\[\d+\s*,\s*\d+\s+\d+x\d+\]\s*", "", blocks).strip()
+        text = re.sub(r"(?m)^\[\d+\s*,\s*\d+\s+\d+x\d+\] ?", "", blocks)
         win.deiconify()
-        win.lift()
         state["visible"] = True
-        if state["lang"] in ("c", "css", "js"):
-            topic = "截图题目识别（按原来的方式自动生成答案）：\n" + clean_text
-            state["topic"] = ""
-            lbl_status.config(text=f"截图已识别 {count} 行，正在自动生成答案…", fg="#e8a04c")
-            threading.Thread(target=worker, args=(topic, "qa"), kwargs={"write": False}, daemon=True).start()
-            return
-        topic = "截图识别的题目：\n" + (clean_text or "（截图里没识别到文字，按截图版式生成）")
-        lbl_status.config(text=f"截图已识别 {count} 行，按当前风格生成参考代码（只展示，不回写）…", fg="#e8a04c")
-        threading.Thread(target=worker, args=(topic,),
-                         kwargs={"write": False, "mockup": shot}, daemon=True).start()
+        top, box = review_panel("校对截图文字", text, editable=True)
+        tk.Label(top, text="核对数字、缩进及 =、==、<、>。确认后只填入输入框。",
+                 bg="#111927", fg="#acbbd0").pack(pady=6)
+        def apply_text():
+            value = box.get("1.0","end-1c").strip()
+            if value:
+                if req_box.get("1.0","end-1c").strip():
+                    req_box.insert("end","\n")
+                req_box.insert("end", value)
+                req_box.see("end")
+                top.destroy()
+                lbl_status.config(text="已填入识别文字，请选择问答或生成")
+        tk.Button(top,text="填入补充要求",command=apply_text, bg="#326cec",fg="white",
+                  relief="flat",padx=16,pady=5).pack(pady=8)
 
     def on_screenshot():
         if state["generating"]:
@@ -1448,7 +1352,7 @@ def main():
         tip = tk.Toplevel(root)
         tip.overrideredirect(True)
         tip.attributes("-topmost", True)
-        tk.Label(tip, bg="#1f2430", fg="#ffffff", padx=16, pady=8, font=("Microsoft YaHei", 12, "bold"),
+        tk.Label(tip, bg="#222f43", fg="#ffffff", padx=16, pady=8, font=("Microsoft YaHei", 12, "bold"),
                  text="按住鼠标左键拖出一个框，框住题目文字，松开就识别并按当前风格生成参考代码（只展示，不回写）      Esc 取消",
                  highlightthickness=1, highlightbackground="#4da3ff").pack()
         tip.update_idletasks()
@@ -1490,27 +1394,32 @@ def main():
         sel.bind("<Escape>", lambda e: close_sel())
         sel.focus_force()
 
-    head = tk.Frame(win, bg="#14161a")
-    head.pack(fill="x", padx=10, pady=(8, 2))
-    lbl_file = tk.Label(head, text="未绑定文件", bg="#14161a", fg="#8ab4f8",
+    head = tk.Frame(win, bg="#111927")
+    settings = tk.Frame(win, bg="#111927")
+    head.pack(fill="x", padx=14, pady=(12, 6))
+    settings.pack(fill="x", padx=14, pady=(0, 6))
+    tk.Label(head, text="  AI  ", bg="#234580", fg="#b9dbff",
+             font=("Segoe UI", 10, "bold"), pady=3).pack(side="left", padx=(0, 8))
+    lbl_file = tk.Label(head, text="未绑定文件", bg="#111927", fg="#88bcff",
                         font=("Microsoft YaHei", 10, "bold"))
-    lbl_file.pack(side="left")
-    lbl_key = tk.Label(head, text="Alt+Q 显隐 · 双击文件名选文件", bg="#14161a", fg="#5f6368",
+    lbl_file.configure(anchor="w", cursor="hand2")
+    lbl_key = tk.Label(head, text="Alt+Q 显隐 · 双击文件名选文件", bg="#111927", fg="#93a4bf",
                        font=("Microsoft YaHei", 9))
     lbl_key.pack(side="right")
-    btn_copy = tk.Button(head, text="复制并隐藏", command=copy_and_hide,
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+    lbl_file.pack(side="left", fill="x", expand=True)
+    btn_copy = tk.Button(settings, text="复制并隐藏", command=copy_and_hide,
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_copy.pack(side="right", padx=(0, 10))
-    btn_srv = tk.Button(head, text="启动后端", command=lambda: threading.Thread(
+    btn_copy.pack(side="right")
+    btn_srv = tk.Button(settings, text="启动后端", command=lambda: threading.Thread(
                             target=backend_worker, daemon=True).start(),
-                        bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                        bg="#222f43", fg="#d5dfef", activebackground="#314663",
                         activeforeground="#ffffff", relief="flat",
                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_srv.pack(side="right", padx=(0, 8))
 
-    devSeg = tk.Frame(head, bg="#14161a")
+    devSeg = tk.Frame(settings, bg="#111927")
     devSeg.pack(side="right", padx=(0, 8))
 
     def paint_dev(dev):
@@ -1518,12 +1427,12 @@ def main():
         for b in devSeg.winfo_children():
             if isinstance(b, tk.Button):
                 on = b.cget("text") == dev
-                b.config(bg="#3d6fb5" if on else "#1f2430", fg="#ffffff" if on else "#9aa0a6")
+                b.config(bg="#295da9" if on else "#222f43", fg="#ffffff" if on else "#acbbd0")
 
     def do_switch_dev(v):
         cur = dev_label(backend_device())
         if cur == v:
-            post(lambda: lbl_status.config(text="后端已经在 " + v + " 上跑，没动", fg="#9aa0a6"))
+            post(lambda: lbl_status.config(text="后端已经在 " + v + " 上跑，没动", fg="#acbbd0"))
             return
         done, msg = set_runtime_device(v)
         if not done:
@@ -1571,62 +1480,117 @@ def main():
     tk.Button(devSeg, text="GPU", command=lambda: threading.Thread(
         target=do_switch_dev, args=("GPU",), daemon=True).start(),
         relief="flat", font=("Microsoft YaHei", 9), padx=6, cursor="hand2").pack(side="left")
-    ALPHAS = (1.0, 0.85, 0.7, 0.5)
+    # alpha 表示窗口不透明度。拖动只刷新窗口，结束时写入配置。
+    from tkinter import ttk
+    theme = ttk.Style(root)
+    theme.theme_use("clam")
+    tk.Label(settings, text="不透明度", bg="#111927", fg="#acbbd0",
+             font=("Microsoft YaHei", 9)).pack(side="left")
+    percent = tk.Label(settings, width=5, bg="#111927", fg="#88bcff",
+                       font=("Consolas", 10, "bold"))
+    opacity = tk.Canvas(settings, height=24, width=128, bg="#111927",
+                        bd=0, highlightthickness=0, takefocus=True, cursor="hand2")
+    opacity.pack(side="left", padx=(8, 4), fill="x", expand=True)
+    percent.pack(side="left", padx=(0, 10))
 
-    def cycle_alpha():
-        cur = cfg.get("alpha", 1.0)
-        nxt = ALPHAS[(ALPHAS.index(cur) + 1) % len(ALPHAS)] if cur in ALPHAS else ALPHAS[0]
-        cfg["alpha"] = nxt
+    def draw_opacity(event=None):
+        end = max(10, opacity.winfo_width() - 9)
+        x = 9 + (end - 9) * (cfg["alpha"] - .30) / .70
+        opacity.delete("all")
+        opacity.create_line(9, 12, end, 12, width=4, fill="#374660", capstyle="round")
+        opacity.create_line(9, 12, x, 12, width=4, fill="#599cff", capstyle="round")
+        if opacity.focus_get() == opacity:
+            opacity.create_oval(x-8, 4, x+8, 20, fill="#265695", outline="")
+        opacity.create_oval(x-6, 6, x+6, 18, fill="#c6e2ff", outline="")
+
+    def preview_alpha(value):
+        level = max(30, min(100, round(float(value))))
+        cfg["alpha"] = level / 100
+        percent.config(text=f"{level}%")
+        win.attributes("-alpha", cfg["alpha"])
+        draw_opacity()
+
+    def slide_alpha(event):
+        opacity.focus_set()
+        preview_alpha(30 + 70 * (event.x - 9) / max(1, opacity.winfo_width() - 18))
+
+    def step_alpha(delta):
+        preview_alpha(cfg["alpha"] * 100 + delta)
         save_cfg(cfg)
-        try:
-            win.attributes("-alpha", nxt)
-        except Exception:
-            pass
-        lbl_status.config(text="窗口透明度 %d%%（再点一次继续切换）" % round(nxt * 100), fg="#9aa0a6")
+        return "break"
 
-    tk.Button(head, text="透明度", command=cycle_alpha,
-              bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-              activeforeground="#ffffff", relief="flat",
-              font=("Microsoft YaHei", 9), padx=8, cursor="hand2").pack(side="right", padx=(0, 8))
+    for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
+        opacity.bind(event, draw_opacity)
+    opacity.bind("<Button-1>", slide_alpha)
+    opacity.bind("<B1-Motion>", slide_alpha)
+    opacity.bind("<ButtonRelease-1>", lambda e: save_cfg(cfg))
+    opacity.bind("<Left>", lambda e: step_alpha(-1))
+    opacity.bind("<Right>", lambda e: step_alpha(1))
+    opacity.bind("<MouseWheel>", lambda e: step_alpha(2 if e.delta > 0 else -2))
+    preview_alpha(cfg["alpha"] * 100)
     paint_dev("")
 
-    lbl_status = tk.Label(win, text="就绪", bg="#14161a", fg="#9aa0a6",
+    lbl_status = tk.Label(win, text="就绪", bg="#111927", fg="#acbbd0",
                           font=("Microsoft YaHei", 9), anchor="w", justify="left", wraplength=480)
-    lbl_status.pack(fill="x", padx=10)
+    lbl_status.pack(fill="x", padx=14, pady=(0, 4))
 
     # 漏项单独一行: 状态行是一行 Label, 拼上漏项要 800 多像素, 520 宽的窗口会把最该看的漏项截掉
-    planrow = tk.Frame(win, bg="#14161a")
-    lbl_plan = tk.Label(planrow, text="", bg="#14161a", fg="#8ab4f8", font=("Microsoft YaHei", 9),
+    planrow = tk.Frame(win, bg="#111927")
+    lbl_plan = tk.Label(planrow, text="", bg="#111927", fg="#88bcff", font=("Microsoft YaHei", 9),
                         anchor="w", justify="left", wraplength=430)
     lbl_plan.pack(side="left")
     btn_skel = tk.Button(planrow, text="建外部文件", command=lambda: build_skel(),
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_skel.pack(side="right")
 
-    missrow = tk.Frame(win, bg="#14161a")
-    lbl_miss = tk.Label(missrow, text="", bg="#14161a", fg="#e8a04c", font=("Microsoft YaHei", 9),
+    missrow = tk.Frame(win, bg="#111927")
+    lbl_miss = tk.Label(missrow, text="", bg="#111927", fg="#e8a04c", font=("Microsoft YaHei", 9),
                         anchor="w", justify="left", wraplength=360, cursor="hand2")
     lbl_miss.pack(side="left", fill="x", expand=True)
 
     # 引用行: 这轮到底从知识库/题库里塞了什么进提示词, 答错时代先能分清是检索错还是模型错
-    refsrow = tk.Frame(win, bg="#14161a")
-    lbl_refs = tk.Label(refsrow, text="", bg="#14161a", fg="#7fa8c9",
+    refsrow = tk.Frame(win, bg="#111927")
+    lbl_refs = tk.Label(refsrow, text="", bg="#111927", fg="#7fa8c9",
                         font=("Microsoft YaHei", 9), anchor="w", justify="left",
                         wraplength=360, cursor="hand2")
     lbl_refs.pack(side="left", fill="x", expand=True)
 
     # 题面板: 把文件开头的注释原样显示出来当提醒(就是 AI 实际拿到的题面); 点标题收起/展开, 滚轮可滚
-    htmltools = tk.Frame(win, bg="#14161a")
+    htmltools = tk.Frame(win, bg="#111927")
     # 只对网页有意义的控件登记在这（(控件, pack 参数)），paint_topic 按当前文件语言切显隐
     web_only = []
+    compact = {"advanced": False, "ready": False}
+    def toggle_advanced():
+        compact["advanced"] = not compact["advanced"]
+        paint_topic()
+
+    def refresh_tools(web, lang):
+        advanced = compact["advanced"]
+        def visible(widget, yes, **options):
+            if yes and not widget.winfo_manager():
+                widget.pack(**options)
+            elif not yes and widget.winfo_manager():
+                widget.pack_forget()
+        visible(btn_more, web, side="left", padx=6)
+        btn_more.config(text="收起高级" if advanced else "高级")
+        visible(stylebar, web and advanced and lang=="html", fill="x", before=actionbar)
+        visible(btn_comp, lang=="html", side="left", padx=6)
+        for button in (btn_srv, devSeg, btn_refs):
+            visible(button, not web or advanced, side="right", padx=4)
+        visible(btn_scr, not web or advanced, side="left", padx=6)
+        visible(btn_check, not web, side="right", before=btn_rewrite, padx=4)
+        visible(btn_repair, not web, side="right", padx=4)
+        visible(btn_auto, not web, side="right", padx=4)
+        btn_review.config(text="验收" if web else "复核")
+
     topic_open = {"on": True}
     topic_fit = {"w": 0, "lang": "", "raw": False, "qa": False}
-    lbl_topic = tk.Label(win, text="题面", bg="#14161a", fg="#8ab4f8",
+    lbl_topic = tk.Label(win, text="题面", bg="#111927", fg="#88bcff",
                           font=("Microsoft YaHei", 9, "bold"), anchor="w", cursor="hand2")
     lbl_topic.pack(fill="x", padx=10)
-    topic_box = tk.Text(win, bg="#14161a", fg="#8ab4f8", font=("Consolas", 10), wrap="word",
+    topic_box = tk.Text(win, bg="#111927", fg="#88bcff", font=("Consolas", 10), wrap="word",
                         height=1, bd=0, padx=10, pady=2, state="disabled",
                         selectbackground="#3a4048", selectforeground="#ffffff")
 
@@ -1644,8 +1608,8 @@ def main():
             mode = "按 C 语言出码"
         else:
             mode = ""
-        head = "题面（文件开头的注释" + ("，" + mode if mode else "") + "）"
-        lbl_topic.config(text=head + ("  ▾ 点击收起" if topic_open["on"] else "  ▸ 点击展开"))
+        head = "题面" + ("   /   " + mode if mode else "")
+        lbl_topic.config(text=head + ("    ▾ 收起" if topic_open["on"] else "    ▸ 展开"))
         topic_box.configure(height=1 if topic_open["on"] else 0)
         topic_fit["w"] = 0
         fit_topic()
@@ -1662,6 +1626,9 @@ def main():
                 w.pack(**kw)
             elif not web and w.winfo_manager() == "pack":
                 w.pack_forget()
+
+        if compact["ready"]:
+            refresh_tools(web, lang)
 
     def fit_topic(event=None):
         # 高度跟着内容走(最多 8 行), 窗口拉宽拉窄时重算; 不然会出现半行被切掉的样子
@@ -1685,7 +1652,7 @@ def main():
         topic_box.configure(state="normal")
         topic_box.delete("1.0", "end")
         topic_box.insert("1.0", raw or note or "（未绑定文件，双击标题栏选一个 .c/.cpp/.html/.css/.js 文件）")
-        topic_box.configure(state="disabled", fg="#8ab4f8" if raw else ("#e8a04c" if note else "#5f6368"))
+        topic_box.configure(state="disabled", fg="#88bcff" if raw else ("#e8a04c" if note else "#93a4bf"))
         topic_fit["lang"] = lang
         paint_topic()
 
@@ -1695,19 +1662,19 @@ def main():
     topic_box.bind("<Configure>", fit_topic)
     show_topic("", "")
 
-    stylebar = tk.Frame(htmltools, bg="#14161a")
+    stylebar = tk.Frame(htmltools, bg="#111927")
     stylebar.pack(fill="x")
-    actionbar = tk.Frame(htmltools, bg="#14161a")
+    actionbar = tk.Frame(htmltools, bg="#111927")
     actionbar.pack(fill="x", pady=(4, 0))
-    tk.Label(stylebar, text="网页风格:", bg="#14161a", fg="#9aa0a6",
+    tk.Label(stylebar, text="网页风格", bg="#111927", fg="#acbbd0",
              font=("Microsoft YaHei", 9)).pack(anchor="w")
-    styleSeg = tk.Frame(stylebar, bg="#14161a")
+    styleSeg = tk.Frame(stylebar, bg="#111927")
     styleSeg.pack(fill="x", pady=(2, 0))
 
     def paint_style(v):
         for b in styleSeg.winfo_children():
             on = LABEL_STYLE.get(b.cget("text")) == v
-            b.config(bg="#3d6fb5" if on else "#1f2430", fg="#ffffff" if on else "#9aa0a6")
+            b.config(bg="#295da9" if on else "#222f43", fg="#ffffff" if on else "#acbbd0")
 
     def pick_style(v):
         state["style"] = v
@@ -1717,6 +1684,8 @@ def main():
         paint_topic()
         # 切了风格要马上看到区别: 用当前题面按新风格重新生成。但只展示不回写 ——
         # 只是想看一眼纯 HTML 长什么样, 不该把文件里那份 HTML+CSS 直接覆盖掉; 要落地点「回写到文件」。
+        if v == "boxes" and not state["topic"]:
+            lbl_status.config(text="绑定 HTML 并在同目录保存 boxes.json，点击生成以预览")
         if state["lang"] == "html" and state["topic"] and not is_question(state["topic"]):
             lbl_status.config(text="已切到「" + STYLE_NAME.get(v, v)
                                      + "」，正在按新风格重新生成…", fg="#e8a04c")
@@ -1724,7 +1693,7 @@ def main():
 
     style_choices = (("css", "HTML+CSS"), ("plain", "纯 HTML"), ("split", "外链分文件"),
                      ("vue", "Vue 2"), ("vue3", "Vue 3"), ("vuedemo", "Vue 演示模板"),
-                     ("site", "企业模板·多行业"))
+                     ("site", "企业模板·多行业"), ("boxes", "盒模型"))
     for i, (val, label) in enumerate(style_choices):
         btn = tk.Button(styleSeg, text=label, command=lambda v=val: pick_style(v),
                         relief="flat", font=("Microsoft YaHei", 9),
@@ -1734,14 +1703,24 @@ def main():
         styleSeg.grid_columnconfigure(col, weight=1, uniform="style")
     paint_style(state["style"])
 
+    btn_more = tk.Button(actionbar, text="高级", command=toggle_advanced, relief="flat",
+                         bg="#222f43", fg="#d5dfef", padx=9, cursor="hand2")
     def sync_auto_style(path):
-        """按文件名套用自然风格：model.html 用 Vue 演示模板，index.html 用企业模板。
+        """model.html 用 Vue 演示模板，index.html 优先同目录盒模型，否则用企业模板。
         只在切换到新文件时自动选一次；之后用户手动切风格不会被覆盖。"""
         ap = os.path.abspath(path).lower()
         if state.get("style_file") == ap:
             return
         state["style_file"] = ap
+        compact["advanced"] = False
         want = {"model.html": "vuedemo", "index.html": "site"}.get(os.path.basename(path).lower())
+        state["layout_warning"] = ""
+        if want == "site" and os.path.isfile(os.path.join(os.path.dirname(ap), "boxes.json")):
+            want = "boxes"
+            try:
+                assist.read_boxes(os.path.dirname(path))
+            except (ValueError, OSError, TypeError, AttributeError, RecursionError) as exc:
+                state["layout_warning"] = "盒模型读取失败，请修复 boxes.json 后重新生成：" + str(exc)[:65]
         if want and state.get("style") != want:
             state["style"] = want
             cfg["style"] = want
@@ -1750,32 +1729,35 @@ def main():
             paint_topic()
 
     btn_scr = tk.Button(actionbar, text="截屏识别", command=on_screenshot,
-                        bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                        bg="#222f43", fg="#d5dfef", activebackground="#314663",
                         activeforeground="#ffffff", relief="flat",
                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_scr.pack(side="left", padx=(10, 0))
     btn_prev = tk.Button(actionbar, text="预览结果", command=lambda: open_preview(),
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_prev.pack(side="left", padx=(6, 0))
-    web_only[:] = [(webgrp, {"side": "left", "before": btn_scr}),
-                   (btn_prev, {"side": "left", "padx": (6, 0), "after": btn_scr})]
-    paint_topic()
     btn_comp = tk.Button(actionbar, text="生成配套页", command=lambda: on_companion(),
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_comp.pack(side="left", padx=(6, 0))
-    lbl_assets = tk.Label(actionbar, text="本地素材：自动扫描", bg="#14161a", fg="#5f6368",
+    lbl_assets = tk.Label(actionbar, text="本地素材：自动扫描", bg="#111927", fg="#93a4bf",
                           font=("Microsoft YaHei", 8), anchor="e")
     lbl_assets.pack(side="right", padx=(0, 10))
+
+    web_only[:] = [
+        (btn_prev, {"side": "left", "padx": (6, 0)}),
+        (lbl_assets, {"side": "right", "padx": (0, 10)}),
+    ]
+    paint_topic()
 
     def paint_auto():
         on = bool(state.get("auto_replace"))
         btn_auto.config(text="自动替换：开" if on else "自动替换：关",
-                        bg="#2e6b4f" if on else "#1f2430",
-                        fg="#ffffff" if on else "#9aa0a6")
+                        bg="#2e6b4f" if on else "#222f43",
+                        fg="#ffffff" if on else "#acbbd0")
 
     def toggle_auto():
         state["auto_replace"] = not bool(state.get("auto_replace"))
@@ -1785,7 +1767,7 @@ def main():
         if state["auto_replace"]:
             lbl_status.config(text="自动替换已开启：生成后直接替换当前文件注释下面的内容（先备份，可撤销）", fg="#7aa56c")
         else:
-            lbl_status.config(text="自动替换已关闭：生成后需要点「回写到文件」才落地", fg="#9aa0a6")
+            lbl_status.config(text="自动替换已关闭：生成后需要点「回写到文件」才落地", fg="#acbbd0")
 
     btn_auto = tk.Button(actionbar, text="自动替换：开", command=toggle_auto,
                          bg="#2e6b4f", fg="#ffffff", activebackground="#3a7c5d",
@@ -1855,15 +1837,15 @@ def main():
         top = tk.Toplevel(win)
         top.title("本轮引用")
         top.attributes("-topmost", True)
-        top.configure(bg="#14161a")
-        box = tk.Text(top, width=84, height=24, bg="#14161a", fg="#c9d1d9",
+        top.configure(bg="#111927")
+        box = tk.Text(top, width=84, height=24, bg="#111927", fg="#d5dfef",
                       font=("Consolas", 10), wrap="word", bd=0, padx=10, pady=8,
                       selectbackground="#3a4048", selectforeground="#ffffff")
         box.pack(fill="both", expand=True)
         box.insert("1.0", format_refs(state["refs"]))
         box.configure(state="disabled")
-        tk.Button(top, text="关闭 (Esc)", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
-                  activebackground="#2a3140", relief="flat", font=("Microsoft YaHei", 9),
+        tk.Button(top, text="关闭 (Esc)", command=top.destroy, bg="#222f43", fg="#d5dfef",
+                  activebackground="#314663", relief="flat", font=("Microsoft YaHei", 9),
                   padx=10, pady=4).pack(fill="x")
         top.bind("<Escape>", lambda e: top.destroy())
 
@@ -1898,6 +1880,8 @@ def main():
             lbl_status.config(text="正在生成中，先点「取消」或等它跑完", fg="#e8a04c")
             return
         request = req_box.get("1.0", "end").strip()
+        if state["lang"] == "html" and state["style"] == "boxes" and not state["topic"] and not request:
+            request = "按盒模型生成网页"
         if is_question(request):
             return manual_qa()
         if not state["topic"] or is_question(state["topic"]):
@@ -1936,10 +1920,29 @@ def main():
         if not code:
             lbl_status.config(text="还没有生成结果，先生成一次", fg="#e8a04c")
             return
+        if state.get("generating"):
+            lbl_status.config(text="生成中，请稍后回写")
+            return
         if state.get("last_mode") == "qa":
             lbl_status.config(text="问答的答案不回写文件（要出码就把题面开头的 ？ 去掉）", fg="#e8a04c")
             return
-        st = write_back_watched(topic, code, force=bool(state.get("auto_topic")))
+        origin = state.get("last_origin")
+        if origin and origin != (cfg.get("watch_file", ""), state["mtime"]):
+            lbl_status.config(text="文件已变化，请重新生成")
+            return
+        if state.get("box_result") and not extract_topic(cfg.get("watch_file",""))[0]:
+            from tkinter import messagebox
+            if not messagebox.askyesno("确认写入盒模型页面", "当前页面没有题面注释。备份并替换整个文件？", parent=win, default="no"):
+                return
+            st = write_back_watched(topic, code, force=True)
+        else:
+            st = write_back_watched(topic, code, force=bool(state.get("auto_topic")))
+        if st == "注释下还没有完整代码，没回写":
+            from tkinter import messagebox
+            path = cfg.get("watch_file", "")
+            if messagebox.askyesno("确认回写", f"{path} 的原正文为空或不完整。备份后替换题面下的全部内容？",
+                                   parent=win, default="no") and path == cfg.get("watch_file"):
+                st = write_back_watched(topic, code, force=True)
         lbl_status.config(text=st, fg="#7aa56c" if st.startswith("已回写") else "#e8a04c")
 
     def undo_write():
@@ -1955,22 +1958,17 @@ def main():
         if mine:
             pick = mine[-1]
         else:
-            # 老备份没进索引：退回按文件名找（只影响同一台机器上早期的备份）
-            base = "-" + os.path.basename(path)
-            cands = sorted(f for f in os.listdir(BACKUP_DIR)
-                           if f.endswith(base) and f != "index.json") if os.path.isdir(BACKUP_DIR) else []
-            if not cands:
-                lbl_status.config(text="没找到 " + os.path.basename(path) + " 的回写备份", fg="#e8a04c")
-                return
-            pick = {"name": cands[-1]}
-            rows = []
+            lbl_status.config(text="没有当前路径的回写备份，旧备份请手动核对", fg="#e8a04c")
+            return
         try:
             with open(os.path.join(BACKUP_DIR, pick["name"]), "rb") as f:
                 old = f.read()
         except Exception as e:
             lbl_status.config(text="读备份失败：" + str(e)[:60], fg="#e07b6c")
             return
-        backup_file(path, tag="撤销前-", record=False)   # 留一手，但不进索引：再点一次是继续往前撤
+        if not backup_file(path, tag="撤销前-", record=False):
+            lbl_status.config(text="备份失败，已取消撤销")
+            return
         with open(path, "wb") as f:
             f.write(old)
         if rows:
@@ -1984,7 +1982,7 @@ def main():
 
     def on_cancel():
         if not state["generating"]:
-            lbl_status.config(text="当前没有正在运行的任务", fg="#9aa0a6")
+            lbl_status.config(text="当前没有正在运行的任务", fg="#acbbd0")
             return
         state["cancel"] = True
         btn_cancel.config(state="disabled")
@@ -2018,6 +2016,11 @@ def main():
             lbl_status.config(text="正在生成中，稍后再生成配套页", fg="#e8a04c")
             return
         path = cfg.get("watch_file", "")
+        target = "index.html" if os.path.basename(path).lower()=="model.html" else "model.html"
+        if os.path.exists(os.path.join(os.path.dirname(path),target)):
+            from tkinter import messagebox
+            if not messagebox.askyesno("生成配套页", f"{target} 已存在，备份后覆盖？", parent=win, default="no"):
+                return
         if os.path.basename(path).lower() == "model.html":
             lbl_status.config(text="正在根据当前题面生成配套首页 index.html…", fg="#e8a04c")
         else:
@@ -2047,7 +2050,7 @@ def main():
             topic, note, lang, head_end, raw = parse_topic(full, os.path.splitext(watch)[1].lower())
             body = "\n".join(full.splitlines()[head_end:])
             mode = lang if lang in ("c", "css", "js") else MODE_BY_STYLE.get(state["style"], "web")
-            return topic, mode, body, os.path.getmtime(watch), watch
+            return topic, ("web" if mode in ("site","vuedemo") else mode), body, os.path.getmtime(watch), watch
         if state.get("last_code") and state.get("last_mode") not in ("", "qa"):
             return (state.get("last_topic") or "", state["last_mode"], state["last_code"],
                     state.get("mtime"), "")
@@ -2102,7 +2105,7 @@ def main():
                                base_dir=os.path.dirname(os.path.abspath(watch)) if watch else "",
                                refs=state["refs_on"])
             except Exception as e:
-                post(lambda: lbl_status.config(text="检查失败：" + str(e)[:70], fg="#e07b6c"))
+                post(lambda e=e: lbl_status.config(text="检查失败：" + str(e)[:70], fg="#e07b6c"))
                 return
 
             def done():
@@ -2111,13 +2114,13 @@ def main():
                 tail = ""
                 rs = (d.get("run") or {}).get("state") or ""
                 if rs == "ok":
-                    tail = " · 运行输出不符" if d["run"].get("match") is False else " · 已运行通过"
+                    tail = " · 运行输出不符" if d["run"].get("match") is False else " · 已运行（结果待核对）"
                 elif rs == "timeout":
                     tail = " · 运行没跑完"
                 elif rs in ("crash", "fail"):
                     tail = " · 运行崩了" if rs == "crash" else " · 退出码非0"
                 n = len(d["misses"])
-                lbl_status.config(text=("检查通过（%s）：编译/语法都没问题%s" % (src, tail)) if n == 0
+                lbl_status.config(text=("本轮未检出问题（%s）%s" % (src, tail)) if n == 0
                                   else ("发现 %d 条问题（%s）%s" % (n, src, tail)),
                                   fg="#7aa56c" if n == 0 else "#e8a04c")
             post(done)
@@ -2128,6 +2131,13 @@ def main():
             lbl_status.config(text="正在生成中，先点「取消」或等它跑完", fg="#e8a04c")
             return
         topic, mode, code, mt, path = current_code()
+        offset = None
+        if txt.tag_ranges("sel"):
+            if state.get("last_mode") == "qa" or state.get("generating"):
+                lbl_status.config(text="请先生成代码")
+                return
+            code = txt.get("1.0", "end-1c")
+            offset = len(txt.get("1.0", "sel.first"))
         if not code.strip():
             lbl_status.config(text="没有可重写的代码（先绑定文件，或先生成一次）", fg="#e8a04c")
             return
@@ -2147,7 +2157,7 @@ def main():
             lbl_status.config(text="选中的内容是空的，先选中要重写的片段", fg="#e8a04c")
             return
         cnt = code.count(target)
-        if cnt != 1:
+        if offset is None and cnt != 1:
             stripped = target.strip()
             if stripped and code.count(stripped) == 1:
                 target = stripped
@@ -2156,6 +2166,8 @@ def main():
                                         else "选中的片段在代码里出现 %d 次，选长一点让它唯一" % cnt),
                                   fg="#e8a04c")
                 return
+        if offset is None:
+            offset = code.index(target)
         instruction = req_box.get("1.0", "end").strip()
         state["extra"] = instruction
         lbl_status.config(text="正在重写选中片段（%s），约 5-20 秒…" % src, fg="#e8a04c")
@@ -2164,7 +2176,7 @@ def main():
             try:
                 wait_server()
                 watch = cfg.get("watch_file", "")
-                d = call_rewrite(mode, topic, code, target, instruction,
+                d = call_rewrite(mode, topic, code, target, instruction, offset=offset,
                                  files=sibling_files(watch) if mode not in ("c", "qa") else None,
                                  names=sibling_names(watch) if mode not in ("c", "qa") else None,
                                  base_dir=os.path.dirname(os.path.abspath(watch)) if watch else "",
@@ -2173,10 +2185,17 @@ def main():
                 post(lambda: lbl_status.config(text="后端在忙（上一条还在生成），稍后再试", fg="#e8a04c"))
                 return
             except Exception as e:
-                post(lambda: lbl_status.config(text="重写失败：" + str(e)[:70], fg="#e07b6c"))
+                post(lambda e=e: lbl_status.config(text="重写失败：" + str(e)[:70], fg="#e07b6c"))
                 return
 
             def done():
+                if state.get("generating") or (src == "代码框选区" and txt.get("1.0","end-1c") != code):
+                    lbl_status.config(text="显示内容已变化，已舍弃旧结果")
+                    return
+                if path != cfg.get("watch_file", "") or (path and (not os.path.isfile(path) or os.path.getmtime(path) != mt)):
+                    lbl_status.config(text="文件已变化，已舍弃重写结果")
+                    return
+                state["last_origin"] = (path, mt)
                 state["mtime"] = mt   # 用读取时的 mtime 做回写守卫：文件被外部改过就落不了地
                 state["last_code"], state["last_topic"], state["last_mode"] = d["code"], topic, mode
                 if d.get("scope") == "full":
@@ -2186,12 +2205,13 @@ def main():
                     bits = ["替换 %d 字 → %d 字" % (len(target), len(d["replacement"]))]
                 if d.get("retried"):
                     bits.append("编译报错自动补了一轮")
-                tail = (" · %d 条漏项" % len(d["misses"])) if d["misses"] else " · 无漏项"
+                tail = (" · %d 条漏项" % len(d["misses"])) if d["misses"] else " · 静态检查未发现漏项，请核对结果"
                 if (d.get("compile") or {}).get("state") == "error":
                     tail += " · 编译不过"
                 show_result(d["code"], "已重写选中（%s）：%s%s · 点「回写到文件」落地"
                             % (src, "，".join(bits), tail),
                             "#7aa56c" if not d["misses"] else "#e8a04c")
+                remember(code,d["code"],"",path)
                 mark_changed(changed_lines(code, d["code"]))
                 show_misses(d["misses"], d["adds"])
                 show_plan(d.get("plan") or {})
@@ -2206,14 +2226,14 @@ def main():
     btn_addmiss.pack(side="right", padx=(6, 0), before=lbl_miss)
     lbl_miss.bind("<Button-1>", lambda e: add_misses())
 
-    reqrow = tk.Frame(win, bg="#14161a")
+    reqrow = tk.Frame(win, bg="#111927")
     reqrow.pack(fill="x", padx=10, pady=(4, 0))
-    tk.Label(reqrow, text="要求/提问:", bg="#14161a", fg="#9aa0a6",
+    tk.Label(reqrow, text="补充要求", bg="#111927", fg="#acbbd0",
              font=("Microsoft YaHei", 9)).pack(side="left")
-    reqbtns = tk.Frame(reqrow, bg="#14161a")
+    reqbtns = tk.Frame(reqrow, bg="#111927")
     reqbtns.pack(side="right")
     btn_go = tk.Button(reqbtns, text="生成", command=manual_generate,
-                       bg="#2f4a7a", fg="#ffffff", activebackground="#3d6fb5",
+                       bg="#2f4a7a", fg="#ffffff", activebackground="#295da9",
                        activeforeground="#ffffff", relief="flat",
                        font=("Microsoft YaHei", 9, "bold"), padx=10, cursor="hand2")
     btn_go.pack(side="right")
@@ -2242,10 +2262,11 @@ def main():
                                            line)), None)
             if code_start is not None:
                 source = "\n".join(lines[code_start:]).strip()
+            elif path.lower().endswith((".c", ".cpp")):
+                source = ""
         if not source and path.lower().endswith((".c", ".cpp")) and os.path.isfile(path):
             try:
-                with open(path, encoding="utf-8-sig", errors="replace") as fp:
-                    source = fp.read()
+                source = read_source(path)
             except OSError as e:
                 lbl_status.config(text="读取 C 文件失败：" + str(e), fg="#e8a04c")
                 return
@@ -2257,7 +2278,7 @@ def main():
         state["generating"] = True
         state["cancel"] = False
         btn_cancel.config(state="normal")
-        lbl_status.config(text="正在检查 C 代码并调用本地 AI…", fg="#e8a04c")
+        lbl_status.config(text="正在编译检查 C 代码…", fg="#e8a04c")
         txt.configure(state="normal")
         txt.delete("1.0", "end")
         txt.insert("1.0", "代码改错处理中，请稍候…")
@@ -2265,16 +2286,34 @@ def main():
         def repair_worker():
             try:
                 from c_repair import repair
-                fixed, summary, diagnostics = repair(
-                    source, "", folder, "gcc", globals(),
-                    lambda message: post(lambda message=message:
-                        lbl_status.config(text=message, fg="#e8a04c")),
-                    cancelled=lambda: state.get("cancel", False))
+                if shutil.which("gcc"):
+                    fixed, summary, diagnostics = repair(
+                        source, "", folder, "gcc", globals(),
+                        lambda message: post(lambda message=message:
+                            lbl_status.config(text=message, fg="#e8a04c")),
+                        cancelled=lambda: state.get("cancel", False))
+                    risk = assist.rewrite_risk("c",source,fixed,source,fixed)
+                    if risk:
+                        fixed,summary = source,risk
+                else:
+                    if not server_up(False)[0]:
+                        wait_server()
+                    reply = _post_json("/api/check", {"mode":"c","code":source,"repair_only":True})
+                    if not reply.get("ok") or "summary" not in reply:
+                        raise RuntimeError(reply.get("reason") or "请重启新版后端")
+                    fixed,summary = reply["code"],reply["summary"]
+                    diagnostics = "\n".join(reply.get("diagnostics") or [])
                 if state.get("cancel"):
-                    summary = "已取消代码改错，保留 GCC 自动修正版"
-                result = fixed + ("\n\n/* GCC 检查信息 */\n" + diagnostics
-                                  if diagnostics.strip() else "")
-                post(lambda: show_result(result, summary, "#7ec8a0" if "通过" in summary else "#e8a04c"))
+                    fixed,summary = source,"已取消，保留原文"
+                def display():
+                    if path != cfg.get("watch_file",""):
+                        return
+                    state["last_code"] = ""
+                    state["last_mode"] = "c"
+                    remember(source,fixed,diagnostics,path)
+                    show_result(fixed,summary+" · 详情见复核","#88bcff")
+                    mark_changed(changed_lines(source,fixed))
+                post(display)
             except Exception as e:
                 message = str(e)[:240]
                 post(lambda message=message:
@@ -2295,21 +2334,21 @@ def main():
                            font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_cancel.pack(side="right", padx=4)
     btn_cancel.config(state="disabled")
-    req_box = tk.Text(reqrow, height=2, bg="#1b1e24", fg="#c9d1d9", insertbackground="#c9d1d9",
+    req_box = tk.Text(reqrow, height=2, highlightthickness=1, highlightbackground="#35445b", highlightcolor="#639eff", bg="#192438", fg="#d5dfef", insertbackground="#d5dfef",
                       font=("Consolas", 10), wrap="word", bd=0, padx=6, pady=3,
                       selectbackground="#3a4048")
     req_box.pack(side="left", fill="x", expand=True, padx=(6, 6))
     req_box.bind("<MouseWheel>", lambda e: req_box.yview_scroll(-int(e.delta / 120), "units"))
 
-    actrow = tk.Frame(win, bg="#14161a")
-    actrow.pack(fill="x", padx=10, pady=(3, 0))
+    actrow = tk.Frame(win, bg="#111927")
+    actrow.pack(fill="x", padx=12, pady=(10, 6))
     btn_undo = tk.Button(actrow, text="撤销上次回写", command=undo_write,
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_undo.pack(side="right")
     btn_write = tk.Button(actrow, text="回写到文件", command=manual_write,
-                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                          bg="#222f43", fg="#d5dfef", activebackground="#314663",
                           activeforeground="#ffffff", relief="flat",
                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_write.pack(side="right", padx=(0, 6))
@@ -2317,9 +2356,9 @@ def main():
     def paint_refs():
         on = state["refs_on"]
         btn_refs.config(text="题库参考: 开" if on else "题库参考: 关",
-                        bg="#1f2430" if on else "#3a2f1c",
-                        fg="#c9d1d9" if on else "#e8a04c",
-                        activebackground="#2a3140" if on else "#4a3d24",
+                        bg="#222f43" if on else "#3a2f1c",
+                        fg="#d5dfef" if on else "#e8a04c",
+                        activebackground="#314663" if on else "#4a3d24",
                         activeforeground="#ffffff" if on else "#ffd08a")
 
     def toggle_refs():
@@ -2330,41 +2369,148 @@ def main():
         lbl_status.config(text=("题库参考已关闭：出码不再注入题库示例（问答的知识库不受影响）"
                                 if not state["refs_on"] else
                                 "题库参考已开启：出码时按命中注入相近题型"),
-                          fg="#e8a04c" if not state["refs_on"] else "#9aa0a6")
+                          fg="#e8a04c" if not state["refs_on"] else "#acbbd0")
 
     btn_refs = tk.Button(actrow, text="题库参考: 开", command=toggle_refs,
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_refs.pack(side="right", padx=(0, 6))
     paint_refs()
     btn_rewrite = tk.Button(actrow, text="重写选中", command=manual_rewrite,
-                            bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                            bg="#222f43", fg="#d5dfef", activebackground="#314663",
                             activeforeground="#ffffff", relief="flat",
                             font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_rewrite.pack(side="right", padx=(0, 6), before=btn_refs)
     btn_check = tk.Button(actrow, text="检查代码", command=manual_check,
-                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                          bg="#222f43", fg="#d5dfef", activebackground="#314663",
                           activeforeground="#ffffff", relief="flat",
                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_check.pack(side="right", padx=(0, 6), before=btn_rewrite)
-    tk.Label(actrow, text="改完只展示，点「回写到文件」才落地", bg="#14161a", fg="#5f6368",
-             font=("Microsoft YaHei", 8), anchor="w").pack(side="left", fill="x", expand=True)
+    history = []
 
-    txtwrap = tk.Frame(win, bg="#14161a")
-    txtwrap.pack(fill="both", expand=True, padx=6, pady=(2, 8))
-    txt = tk.Text(txtwrap, bg="#14161a", fg="#b8bcc2", insertbackground="#b8bcc2",
+    def remember(before, after, detail, path):
+        if not before:
+            before = next((entry[2] for entry in history if entry[0] == path), "")
+        history.insert(0,(path, time.strftime("%H:%M:%S"), after, before, detail))
+        del history[10:]
+
+    def review_panel(title, body, editable=False):
+        from tkinter.scrolledtext import ScrolledText
+        top = tk.Toplevel(win)
+        top.title(title)
+        top.attributes("-topmost",True)
+        top.configure(bg="#111927")
+        top.bind("<Escape>",lambda e: top.destroy())
+        box = ScrolledText(top,width=80,height=25,wrap="word",padx=12,pady=10,
+                           bg="#0b111c",fg="#d5dfef",insertbackground="white",
+                           font=("Consolas",10),relief="flat")
+        box.pack(fill="both",expand=True,padx=10,pady=10)
+        box.insert("1.0",body)
+        if not editable:
+            box.configure(state="disabled")
+        return top,box
+
+    def review_current():
+        path = cfg.get("watch_file","")
+        records = [r for r in history if r[0]==path]
+        current = txt.get("1.0","end-1c")
+        request = (state.get("topic") or "")+"\n"+req_box.get("1.0","end-1c")
+        rows = assist.checklist(request,current)
+        notes = ["题面与补充要求"] + ["• "+x for x in assist.split_tasks(request)]
+        notes += ["","源码线索（只检查写法，逻辑需核对）"]
+        notes += [f"{name}    第 {line} 行" if line else f"{name}    未检出，请核对" for name,line in rows]
+        if not rows:
+            notes.append("没有匹配的静态检查项")
+        if records and records[0][4]:
+            notes += ["","最近一次诊断",records[0][4]]
+        if request.strip() and state.get("refs_on"):
+            try:
+                import retrieval
+                matches = retrieval.kb_search(request,top_k=3,budget=750)
+                if matches:
+                    notes += ["","相关知识（本地检索，仅供核对）"]
+                    for item in matches:
+                        notes.extend([item["title"],item["text"]])
+            except (ImportError, OSError, ValueError):
+                notes.append("本地知识库暂不可用")
+        if state.get("refs"):
+            notes += ["","本轮引用",format_refs(state["refs"])]
+        if state["lang"] in ("html","css","js"):
+            notes.insert(0, "以下线索来自浮窗内容，尚未运行浏览器。检查磁盘文件会读取已保存版本。\n")
+        report = "\n".join(notes)
+        top,box = review_panel("复核与历史 · "+(os.path.basename(path) or "未绑定"),report)
+        bar=tk.Frame(top,bg="#111927")
+        bar.pack(fill="x",padx=10,pady=(0,10))
+        def show(value):
+            box.configure(state="normal")
+            box.delete("1.0","end")
+            box.insert("1.0",value)
+            box.configure(state="disabled")
+        def action(label,command):
+            tk.Button(bar,text=label,command=command,relief="flat",bg="#222f43",fg="#d5dfef",
+                      padx=10,pady=4).pack(side="left",padx=3)
+        action("需求清单",lambda:show(report))
+        if state["lang"] in ("html","css","js"):
+            action("检查磁盘文件",lambda:(top.destroy(),manual_check()))
+        if records:
+            choice=ttk.Combobox(bar,state="readonly",width=17,values=[
+                f"{i+1}  ·  {r[1]}" for i,r in enumerate(records)])
+            choice.current(0)
+            choice.pack(side="left",padx=6)
+            def chosen():
+                return records[choice.current()]
+            action("查看版本",lambda:show(chosen()[2]))
+            def compare():
+                _,_,after,before,_=chosen()
+                show((assist.diff_text(before,after) or "两版一致") if before else "没有上一版")
+            action("查看差异",compare)
+            action("复制此版",lambda:(top.clipboard_clear(),top.clipboard_append(chosen()[2])))
+        return top
+
+    btn_review = tk.Button(actrow,text="复核",bg="#193963",fg="#acd1ff",activebackground="#244c7e",
+              command=review_current,relief="flat",font=("Microsoft YaHei",9),
+              cursor="hand2",padx=8)
+    btn_review.pack(side="left")
+    compact["ready"] = True
+    paint_topic()
+
+    txtwrap = tk.Frame(win, bg="#111927")
+    txtwrap.pack(fill="both", expand=True, padx=12, pady=(2, 12))
+    txtwrap.configure(highlightbackground="#293950", highlightthickness=1)
+    txt = tk.Text(txtwrap, bg="#0b111c", fg="#e1e9f7", insertbackground="#e1e9f7",
                   font=mono, wrap="none", bd=0, padx=10, pady=6, state="disabled",
                   selectbackground="#3a4048")
-    vbar = tk.Scrollbar(txtwrap, orient="vertical", command=txt.yview, bg="#14161a",
-                        troughcolor="#14161a", width=10)
-    hbar = tk.Scrollbar(txtwrap, orient="horizontal", command=txt.xview, bg="#14161a",
-                        troughcolor="#14161a", width=10)
+    for axis in ("Vertical", "Horizontal"):
+        bar_style = "Code." + axis + ".TScrollbar"
+        theme.configure(bar_style, background="#354560", troughcolor="#0b111c",
+                        bordercolor="#0b111c", lightcolor="#354560", darkcolor="#354560",
+                        arrowcolor="#899bb6", arrowsize=11)
+        theme.map(bar_style, background=[("active", "#57759e")])
+    vbar = ttk.Scrollbar(txtwrap, orient="vertical", command=txt.yview, style="Code.Vertical.TScrollbar")
+    hbar = ttk.Scrollbar(txtwrap, orient="horizontal", command=txt.xview, style="Code.Horizontal.TScrollbar")
     txt.configure(yscrollcommand=vbar.set, xscrollcommand=hbar.set)
     vbar.pack(side="right", fill="y")
     hbar.pack(side="bottom", fill="x")
     txt.pack(fill="both", expand=True)
     txt.tag_configure("chg", background="#2a3a20", foreground="#d8e8c8")
+
+    def style_controls(parent):
+        for widget in parent.winfo_children():
+            if isinstance(widget, tk.Button):
+                widget.configure(bd=0, highlightthickness=0, pady=5, disabledforeground="#8794ac")
+            elif isinstance(widget, tk.Frame):
+                style_controls(widget)
+    style_controls(win)
+    for button in (btn_qa, btn_repair):
+        button.configure(bg="#222f43", fg="#d5dfef", activebackground="#314663")
+    btn_go.configure(bg="#326cec", activebackground="#4784ff", padx=16)
+    btn_write.configure(bg="#193963", fg="#acd1ff", activebackground="#244c7e")
+    btn_undo.configure(text="撤销回写")
+    btn_cancel.configure(bg="#32222c")
+    win.update_idletasks()
+    win.minsize(max(560, actrow.winfo_reqwidth()+24, settings.winfo_reqwidth()+28,
+                    actionbar.winfo_reqwidth()+20), 620)
 
     def readonly(event=None):
         return "break"
@@ -2415,6 +2561,9 @@ def main():
         q.put(fn)
 
     def worker(topic, force_mode=None, write=True, mockup=None, preview_only=False):
+        origin = (cfg.get("watch_file", ""), state["mtime"])
+        state["last_code"] = ""
+        state["box_result"] = False
         state["generating"] = True
         state["cancel"] = False
         state["stream_n"] = 0
@@ -2446,13 +2595,8 @@ def main():
 
 按 Vue 3 离线页面模式实现题面要求。页面内容、标题、文字和数据必须取自本次题面；题目没给出的内容不要编造，也不要使用固定示例资料。使用本地 ./assets/vue3.js（<script src="./assets/vue3.js"></script>），禁止CDN和网络资源；在 <div id="app"> 上用 Vue.createApp({ data(){...}, computed:{...}, watch:{...} }).mount('#app') 初始化。按题目实际要求演示双大括号、v-bind、v-on、v-if、v-show、v-for、计算属性和监听器；不要使用 Vue 2 的 new Vue，也不要写 onclick。保持 HTML 结构完整。
 """
-        auto_replace = bool(state.get("auto_replace")) and not is_qa
-        if extra and write and not auto_replace:
-            write = False     # 附加要求只存在浮窗里、没进文件注释, 这轮结果不自动落地
-        if auto_replace:
-            write = True      # 自动替换：首次打开、切风格、首次生成也直接落地（写前备份，可撤销）
-        if preview_only:
-            write = False     # 仅切换风格预览时只展示，不覆盖当前文件
+        auto_replace = bool(state.get("auto_replace")) and mode == "c" and not is_qa
+        write = bool(write and auto_replace and not preview_only and style != "boxes")
         acc = {"s": "", "t": 0.0}
 
         def on_piece(piece):
@@ -2470,7 +2614,7 @@ def main():
             return True
 
         try:
-            template_mode = mode in ("site", "vuedemo")
+            template_mode = mode in ("site", "vuedemo") or style == "boxes"
             ok, st = server_up(require_ready=not template_mode)
             if not ok:
                 post(lambda: lbl_status.config(text="后端未就绪（" + st + "），正在尝试启动…", fg="#e8a04c"))
@@ -2503,7 +2647,7 @@ def main():
             an = len(assets)
             post(lambda n=an: lbl_assets.config(
                 text=("本地素材：%d 张" % n) if n else "本地素材：未发现图片",
-                fg="#7fa8c9" if n else "#5f6368"))
+                fg="#7fa8c9" if n else "#93a4bf"))
             queued = 0
             while True:
                 try:
@@ -2519,22 +2663,19 @@ def main():
                         raise
                     state["wait_base"] = "后端在忙（上一条还在生成），排队 %d/3 · 已用" % queued
                     time.sleep(20)
-            state["last_code"], state["last_topic"] = code, topic
+            if origin != (cfg.get("watch_file", ""), state["mtime"]):
+                post(lambda: lbl_status.config(text="文件已变化，已舍弃旧结果"))
+                return
+            state["box_result"] = style == "boxes"
+            state["last_origin"] = origin
+            state["last_code"], state["last_topic"] = ("" if cut or state["cancel"] else code), topic
+            write = write and state.get("auto_replace") and LAST_FORM not in ("fill", "fix")
             if state["cancel"]:
                 wb = "已取消，未回写"
             elif cut:
                 wb = "生成结果太长被截断，没回写" if write else ""
             else:
                 wb = write_back_watched(topic, code, force=auto_replace) if write else ""
-            auto_comp = ""
-            # 题面同时要求 model.html / Vue 时，一次生成把配套 Vue 页也做出来
-            if mode == "site" and is_html:
-                auto_comp = auto_make_model_if_needed(topic, wb, cfg.get("watch_file", ""))
-                if auto_comp.startswith("已按题面"):
-                    try:
-                        state["mtime"] = os.path.getmtime(cfg.get("watch_file", ""))
-                    except OSError:
-                        pass
             tail = (" · 问答模式" if is_qa else
                     " · Vue 3 演示模板（示例数据可改）" if mode == "vuedemo" else
                     " · 企业模板·多行业（文案为示例，可继续改）" if mode == "site" else
@@ -2549,7 +2690,7 @@ def main():
                 tail += " · 题型:" + ("填空" if LAST_FORM == "fill" else "改错")
             rs = LAST_RUN.get("state") or ""
             if rs == "ok":
-                tail += " · 运行输出不符" if LAST_RUN.get("match") is False else " · 已运行通过"
+                tail += " · 运行输出不符" if LAST_RUN.get("match") is False else " · 已运行（结果待核对）"
             elif rs == "timeout":
                 tail += " · 运行没跑完"
             elif rs in ("crash", "fail"):
@@ -2562,6 +2703,8 @@ def main():
             done_status = head + str(lat) + "s · " + time.strftime("%H:%M:%S") + tail
             if assembler is not None and mode in ("web_plain", "web_split") and assembler.detect(sent):
                 done_status += " · 注意：这道题拼装器不接管，走的是模型"
+            if style == "boxes" and not cut and not state.get("cancel"):
+                done_status = "盒模型 · 已读取同目录 boxes.json · 仅预览，确认后手动回写"
             if LAST_MODEL == "效果图版式拼装":
                 done_status += " · 按截图里的效果图版式拼装"
             if extra:
@@ -2570,12 +2713,14 @@ def main():
                 done_status += " · 漏项自动补了一轮"
             elif retry:
                 done_status += " · 补做一轮反而更差，取第一轮"
+            if mode not in ("c","qa") and style != "boxes" and not cut and not state["cancel"]:
+                done_status += " · 仅预览，确认后手动回写"
             if wb:
                 done_status += " · " + wb
-            if auto_comp:
-                done_status += " · " + auto_comp
             color = "#e8a04c" if (misses or state["cancel"]) else "#7aa56c"
             def painted():
+                if not is_qa and not cut and not state.get("cancel"):
+                    remember("", code, "\n".join(misses or []), origin[0])
                 show_result(code, done_status, color)
                 # 出码成功就说明后端是好的，把之前残留的「启动失败·重试」清掉
                 if btn_srv.cget("text") != "后端就绪":
@@ -2609,6 +2754,8 @@ def main():
     def write_back_watched(topic, code, force=False):
         """只回写当前监听文件; 生成期间文件被改过(或注释变了)就不写, 免得覆盖用户刚做的东西"""
         path = cfg.get("watch_file", "")
+        if state.get("last_origin") and state["last_origin"] != (path, state["mtime"]):
+            return "文件已变化，请重新生成"
         if not path or not os.path.isfile(path):
             log_err("回写跳过：未绑定文件或文件不存在")
             return "未绑定文件，没回写"
@@ -2629,7 +2776,8 @@ def main():
         elif lang2 in ("css", "js"):
             whole = code.count("{") >= 1 and code.count("{") == code.count("}")
         else:
-            whole = code.rstrip().endswith("}")
+            # 函数后允许填空、改错说明注释。
+            whole = bool(re.search(r"\}\s*(?://[^\n]*(?:\n|$)\s*)*\Z", code))
         if not whole:
             log_err("回写跳过：生成结果不完整")
             return "生成结果不完整（可能太长被截断），没回写"
@@ -2648,13 +2796,9 @@ def main():
         else:
             st = write_back(path, head_end, lang2, code, force=force)
         if st.startswith("已回写"):
-            state["mtime"] = os.path.getmtime(path)  # 自己写的, 不再触发监听
+            state["mtime"] = os.path.getmtime(path)
+            state["last_origin"] = (path, state["mtime"])
             state["auto_topic"] = False
-            if lang2 == "html" and os.path.basename(path).lower() == "model.html":
-                try:
-                    ensure_index_links_model(os.path.join(os.path.dirname(path), "index.html"))
-                except Exception:
-                    pass
         return st
 
     def trigger(topic, write=True, force=False, preview_only=False):
@@ -2694,13 +2838,17 @@ def main():
             log_err("model.html 无题面注释，自动套用默认 Vue 演示题面")
         state["auto_topic"] = auto_topic
         set_topic_info(topic, note, lang, raw)
+        warning = state.pop("layout_warning", "")
+        if warning:
+            lbl_status.config(text=warning, fg="#e8a04c")
+            return
         if note:
             return
         if topic != state["topic"] or force:
             trigger(topic, write=write)
 
     def auto_assets_check():
-        """发现站点图片/LOGO 新增或被替换时，自动按当前题面重新生成一次，让新图归位。"""
+        """素材变化只通知，不触发写入。"""
         path = cfg.get("watch_file", "")
         if not path or not os.path.isfile(path):
             return
@@ -2722,19 +2870,7 @@ def main():
         if state.get("asset_sig") == sig:
             return
         state["asset_sig"] = sig
-        if not state.get("auto_replace"):
-            lbl_status.config(text="检测到图片 / LOGO 变化；自动替换已关闭，点「回写到文件」更新", fg="#e8a04c")
-            return
-        try:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                cur = f.read(300000)
-        except OSError:
-            return
-        if not any(m in cur for m in ("c-columns", "portal-grid", "hero-section", "Vue 3 核心特性演示")):
-            return
-        log_err("检测到本地图片/LOGO 变化，自动重新生成以更新配图")
-        lbl_status.config(text="检测到图片 / LOGO 变化，正在自动更新页面…", fg="#e8a04c")
-        trigger(topic, write=True, force=True)
+        lbl_status.config(text="图片或 Logo 已变化，请重新生成并预览后回写", fg="#e8a04c")
 
     def toggle():
         if state["visible"]:
@@ -2912,6 +3048,7 @@ if __name__ == "__main__":
         # 建骨架全程在临时目录里跑，不碰任何真实项目
         import shutil
         import tempfile
+        os.makedirs(os.path.join(TOOL_DIR, "ai", "tmp"), exist_ok=True)
         td = tempfile.mkdtemp(prefix="testscaffold_", dir=os.path.join(TOOL_DIR, "ai", "tmp"))
         try:
             plan = {"style.css": ["1.方块居中", "2.悬停变蓝"], "app.js": ["3.点击切换"]}
@@ -2947,6 +3084,7 @@ if __name__ == "__main__":
         # CPU/GPU 开关的离线回归：全程在临时目录里，绝不碰真实的 ai/runtime_config.json
         import shutil
         import tempfile
+        os.makedirs(os.path.join(TOOL_DIR, "ai", "tmp"), exist_ok=True)
         td = tempfile.mkdtemp(prefix="testdev_", dir=os.path.join(TOOL_DIR, "ai", "tmp"))
         try:
             os.makedirs(os.path.join(td, "ai", "py312"), exist_ok=True)
@@ -3048,6 +3186,7 @@ if __name__ == "__main__":
         import shutil
         import tempfile
         before = set(os.listdir(BACKUP_DIR)) if os.path.isdir(BACKUP_DIR) else set()
+        os.makedirs(os.path.join(TOOL_DIR, "ai", "tmp"), exist_ok=True)
         td = tempfile.mkdtemp(prefix="testwrite_", dir=os.path.join(TOOL_DIR, "ai", "tmp"))
 
         def mk(name, data):

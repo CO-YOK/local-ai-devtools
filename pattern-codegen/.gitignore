@@ -10,14 +10,14 @@ ai浮窗_config.json
 ai浮窗_backup/
 一键删除.zip
 
-# 测试证据要入库：testlogs/ 是按版本归档的测试输出，与上面排除的运行期日志不是一回事
-!testlogs/*.log
-!testlogs/**/*.log
 
-# 模型权重：目录保留（占位 README），权重文件一律不入库
+# 保留版本总结，原有已跟踪的历史记录不受影响。
+testlogs/**/*.txt
+testlogs/**/*.png
+testlogs/**/*.pdf
+testlogs/**/*.json
+ai/runtime_config.json
 ai/model/*
 !ai/model/README.md
-
-# Python 运行环境（本机自建，不入库）
 ai/py312/
 ai/py312-cuda/

@@ -1,0 +1,33 @@
+# 本地模型与环境。保留目录说明，Git 不存空目录。
+*.safetensors
+*.gguf
+*.ckpt
+*.pth
+*.pt
+*.onnx
+*.bin
+**/ai/model/*
+!**/ai/model/README.md
+**/ai/py312*/
+**/ai/runtime_config.json
+venv/
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+# 构建和个人文件
+dist/
+build/
+*.vsix
+*.zip
+*.part
+*.tmp
+*.bak
+*.bad
+*.log
+.env
+.env.*
+!.env.example
+*浮窗_config.json
+*浮窗_log.txt
+*浮窗_cmd.json

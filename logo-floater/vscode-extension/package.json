@@ -1,0 +1,66 @@
+{
+  "name": "logo-floater",
+  "displayName": "Logo 浮窗（离线生成器）",
+  "description": "右键菜单/快捷键打开半透明置顶 Logo 浮窗：输入品牌名 + 关键词，离线生成 SVG logo，可强制引擎/图标/配色，一键下载 SVG 或复制调用代码。",
+  "version": "0.2.0",
+  "publisher": "co-yok",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:logoFloater.open",
+    "onCommand:logoFloater.design"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "logoFloater.open",
+        "title": "Logo 浮窗：打开",
+        "category": "Logo 浮窗"
+      },
+      {
+        "command": "logoFloater.design",
+        "title": "Logo 浮窗：分层设计与 PSD 导出"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "logoFloater.open",
+        "key": "ctrl+alt+l"
+      },
+      {
+        "command": "logoFloater.design",
+        "key": "ctrl+alt+shift+l"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "logoFloater.open",
+          "group": "navigation@91"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "logoFloater.open",
+          "group": "navigation@91"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Logo 浮窗",
+      "properties": {
+        "logoFloater.toolDir": {
+          "type": "string",
+          "default": "G:\\Tools\\logo-floater",
+          "scope": "machine",
+          "markdownDescription": "Logo 浮窗工具目录（须含 `logo浮窗.pyw`、`logo-studio.html` 与 `venv\\Scripts\\pythonw.exe`）。"
+        }
+      }
+    }
+  }
+}

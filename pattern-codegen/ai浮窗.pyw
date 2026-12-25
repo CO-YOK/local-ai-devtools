@@ -952,7 +952,17 @@ def http_fail(e):
     return RuntimeError(reason or str(e))
 
 
-def call_generate(topic, mode, style=None, on_piece=None, files=None, names=None, base_dir=None,
+def generate_watched(topic, mode, *, style, on_piece, watch, assets, refs, mockup=None):
+    web = mode not in ("c", "qa")
+    return call_generate(
+        topic, mode, style=style, on_piece=on_piece,
+        files=sibling_files(watch) if web else None,
+        names=sibling_names(watch) if web else None,
+        base_dir=os.path.dirname(os.path.abspath(watch)) if web and watch else None,
+        mockup=mockup, refs=refs, assets=assets)
+
+
+def call_generate(topic, mode, style=None, on_piece=None, files=None, *, names=None, base_dir=None,
                   mockup=None, src=None, refs=None, assets=None):
     """调后端出码, 返回 (代码, 用时, 是否截断, 漏项名列表, 漏项→建议写法)。
     给了 on_piece 就走 SSE 流式(边生成边回调); 后端是旧版没这个路由时自动退回整份接口。
@@ -1795,18 +1805,20 @@ def main():
                 widget.pack(**options)
             elif not yes and widget.winfo_manager():
                 widget.pack_forget()
-        visible(btn_more, web, side="left", padx=6)
-        btn_more.config(text="收起高级" if advanced else "高级")
+
+        btn_more.config(text="收起高级" if advanced else
+                        ("高级 · 已联网" if state.get("online_enhance") else "高级"))
         visible(stylebar, web and advanced and lang=="html", fill="x", before=actionbar)
-        visible(btn_comp, lang=="html", side="left", padx=6)
+        visible(btn_comp, lang=="html", side="left", padx=(0, 6))
+        visible(btn_more, web, side="left", padx=(0, 6))
         for button in (btn_srv, devSeg, btn_refs):
             visible(button, not web or advanced, side="right", padx=4)
         visible(btn_scr, not web or advanced, side="left", padx=6)
         visible(btn_check, not web, side="right", before=btn_rewrite, padx=4)
         visible(btn_repair, not web, side="right", padx=4)
         visible(btn_auto, not web, side="right", padx=4)
-        visible(actionbar2, web)
-        visible(actionbar3, web)
+        for bar in (actionbar2, actionbar3):
+            visible(bar, web and advanced, fill="x", pady=(5, 0))
         btn_review.config(text="验收" if web else "复核")
 
     topic_open = {"on": True}
@@ -1893,9 +1905,7 @@ def main():
     actionbar.pack(fill="x", pady=(4, 0))
     # 本机现行版的网页素材与联网问答工具条
     actionbar2 = tk.Frame(htmltools, bg="#111927")
-    actionbar2.pack(fill="x", pady=(4, 0))
     actionbar3 = tk.Frame(htmltools, bg="#111927")
-    actionbar3.pack(fill="x", pady=(4, 0))
     tk.Label(stylebar, text="网页风格", bg="#111927", fg="#acbbd0",
              font=("Microsoft YaHei", 9)).pack(anchor="w")
     styleSeg = tk.Frame(stylebar, bg="#111927")
@@ -1934,6 +1944,7 @@ def main():
     paint_style(state["style"])
 
     btn_more = tk.Button(actionbar, text="高级", command=toggle_advanced, relief="flat",
+                         font=("Microsoft YaHei", 9), activebackground="#314663", activeforeground="#ffffff",
                          bg="#222f43", fg="#d5dfef", padx=9, cursor="hand2")
     def sync_auto_style(path):
         """model.html 用 Vue 演示模板，index.html 优先同目录盒模型，否则用企业模板。
@@ -1962,29 +1973,29 @@ def main():
                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
                         activeforeground="#ffffff", relief="flat",
                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_scr.pack(side="left", padx=(10, 0))
+    btn_scr.pack(side="left", padx=(0, 6))
     btn_prev = tk.Button(actionbar, text="预览结果", command=lambda: open_preview(),
                          bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_prev.pack(side="left", padx=(6, 0))
+    btn_prev.pack(side="left", padx=(0, 6))
     btn_comp = tk.Button(actionbar, text="生成配套页", command=lambda: on_companion(),
                          bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_comp.pack(side="left", padx=(6, 0))
-    btn_dots = tk.Button(actionbar, text="更换位置", command=lambda: change_dots_position(),
+    btn_dots = tk.Button(actionbar, text="轮播圆点", command=lambda: change_dots_position(),
                          bg="#222f43", fg="#d5dfef", activebackground="#314663",
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_dots.pack(side="left", padx=(6, 0))
+    btn_dots.pack(side="left", padx=(0, 6))
     lbl_assets = tk.Label(actionbar, text="本地素材：自动扫描", bg="#111927", fg="#93a4bf",
                           font=("Microsoft YaHei", 8), anchor="e")
     lbl_assets.pack(side="right", padx=(0, 10))
 
     web_only[:] = [
-        (btn_prev, {"side": "left", "padx": (6, 0)}),
-        (btn_dots, {"side": "left", "padx": (6, 0)}),
+        (btn_prev, {"side": "left", "padx": (0, 6)}),
+        (btn_dots, {"side": "left", "padx": (0, 6)}),
         (lbl_assets, {"side": "right", "padx": (0, 10)}),
     ]
     paint_topic()
@@ -2011,75 +2022,46 @@ def main():
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_auto.pack(side="right", padx=(0, 6))
     paint_auto()
-    btn_logo = tk.Button(actionbar2, text="替换logo", command=lambda: replace_logo_action(),
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                         activeforeground="#ffffff", relief="flat",
-                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_logo.pack(side="left", padx=(10, 0))
-    btn_slides = tk.Button(actionbar2, text="更换轮播图", command=lambda: replace_carousel_action(),
-                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                           activeforeground="#ffffff", relief="flat",
-                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_slides.pack(side="left", padx=(6, 0))
-    btn_params = tk.Button(actionbar2, text="代码修改参数", command=lambda: open_code_params(),
-                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                           activeforeground="#ffffff", relief="flat",
-                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_params.pack(side="left", padx=(6, 0))
-    btn_export = tk.Button(actionbar2, text="导出成品", command=lambda: export_bundle_action(),
-                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                           activeforeground="#ffffff", relief="flat",
-                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_export.pack(side="right", padx=(0, 10))
-    btn_hist = tk.Button(actionbar2, text="历史版本", command=lambda: open_history_versions(),
-                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                         activeforeground="#ffffff", relief="flat",
-                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_hist.pack(side="right", padx=(0, 6))
-    btn_audit = tk.Button(actionbar2, text="离线自检", command=lambda: audit_current(),
-                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                          activeforeground="#ffffff", relief="flat",
-                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_audit.pack(side="right", padx=(0, 6))
-    btn_online = tk.Button(actionbar3, text="联网增强：关", command=lambda: toggle_online(),
-                           bg="#1f2430", fg="#9aa0a6", activebackground="#2a3140",
-                           activeforeground="#ffffff", relief="flat",
-                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_online.pack(side="left", padx=(10, 0))
-    btn_online_cfg = tk.Button(actionbar3, text="联网设置", command=lambda: open_online_settings(False),
-                               bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                               activeforeground="#ffffff", relief="flat",
-                               font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_online_cfg.pack(side="left", padx=(6, 0))
-    btn_qa_hist = tk.Button(actionbar3, text="问答历史", command=lambda: open_qa_history(),
-                            bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                            activeforeground="#ffffff", relief="flat",
-                            font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_qa_hist.pack(side="left", padx=(6, 0))
-    btn_usage = tk.Button(actionbar3, text="API用量", command=lambda: open_api_usage(),
-                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                          activeforeground="#ffffff", relief="flat",
-                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_usage.pack(side="left", padx=(6, 0))
-    btn_newtopic = tk.Button(actionbar3, text="新话题", command=lambda: new_topic(),
-                             bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
-                             activeforeground="#ffffff", relief="flat",
-                             font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_newtopic.pack(side="left", padx=(6, 0))
-    lbl_online = tk.Label(actionbar3, text="联网增强关：问答只走本地离线", bg="#14161a",
-                          fg="#5f6368", font=("Microsoft YaHei", 8), anchor="e")
-    lbl_online.pack(side="right", padx=(0, 10))
+    def tool_row(bar, items):
+        buttons = []
+        for col, (label, command) in enumerate(items):
+            bar.columnconfigure(col, weight=1, uniform="tools")
+            button = tk.Button(bar, text=label, command=command, relief="flat",
+                               font=("Microsoft YaHei", 9), cursor="hand2",
+                               bg="#222f43", fg="#d5dfef", activebackground="#314663",
+                               activeforeground="#ffffff")
+            button.grid(row=0, column=col, sticky="ew", padx=(0 if not col else 5, 0))
+            buttons.append(button)
+        return buttons
+
+    btn_logo, btn_slides, btn_params, btn_audit, btn_hist, btn_export = tool_row(actionbar2, [
+        ("替换 Logo", lambda: replace_logo_action()),
+        ("更换轮播图", lambda: replace_carousel_action()),
+        ("网页参数", lambda: open_code_params()),
+        ("离线自检", lambda: audit_current()),
+        ("历史版本", lambda: open_history_versions()),
+        ("导出成品", lambda: export_bundle_action()),
+    ])
+    btn_online, btn_online_cfg, btn_qa_hist, btn_usage, btn_newtopic = tool_row(actionbar3, [
+        ("联网增强：关", lambda: toggle_online()),
+        ("联网设置", lambda: open_online_settings(False)),
+        ("问答历史", lambda: open_qa_history()),
+        ("API 用量", lambda: open_api_usage()),
+        ("新话题", lambda: new_topic()),
+    ])
+    lbl_online = tk.Label(actionbar3, bg="#111927", font=("Microsoft YaHei", 8), anchor="w")
+    lbl_online.grid(row=1, column=0, columnspan=5, sticky="ew", pady=(3, 0))
 
     def paint_online():
         on = bool(state.get("online_enhance"))
         turns = len(state.get("chat_context") or []) // 2
         btn_online.config(text="联网增强：开" if on else "联网增强：关",
-                          bg="#2f5d8a" if on else "#1f2430",
+                          bg="#2f5d8a" if on else "#222f43",
                           fg="#ffffff" if on else "#9aa0a6")
         lbl_online.config(
             text=(("联网开 · 已带追问%d轮 · 截屏会发图" % turns) if on and turns
                   else ("联网开 · 直接看图 · 截屏会发图" if on else "本地离线 · 未联网")),
-            fg="#8ab4f8" if on else "#5f6368")
+            fg="#8ab4f8" if on else "#93a4bf")
 
     paint_online()
 
@@ -3373,17 +3355,17 @@ def main():
     tk.Label(reqrow, text="补充要求", bg="#111927", fg="#acbbd0",
              font=("Microsoft YaHei", 9)).pack(side="left")
     reqbtns = tk.Frame(reqrow, bg="#111927")
-    reqbtns.pack(side="right")
+    reqbtns.pack(side="right", fill="y")
     btn_go = tk.Button(reqbtns, text="生成", command=manual_generate,
                        bg="#2f4a7a", fg="#ffffff", activebackground="#295da9",
                        activeforeground="#ffffff", relief="flat",
                        font=("Microsoft YaHei", 9, "bold"), padx=10, cursor="hand2")
-    btn_go.pack(side="right")
+    btn_go.pack(side="right", fill="y")
     btn_qa = tk.Button(reqbtns, text="问答", command=manual_qa,
                        bg="#287a68", fg="#ffffff", activebackground="#35917c",
                        activeforeground="#ffffff", relief="flat",
                        font=("Microsoft YaHei", 9, "bold"), padx=8, cursor="hand2")
-    btn_qa.pack(side="right", padx=(0, 4))
+    btn_qa.pack(side="right", fill="y", padx=(0, 4))
     def open_c_repair():
         if state.get("generating"):
             lbl_status.config(text="请等当前生成完成后再改错", fg="#e8a04c")
@@ -3474,7 +3456,7 @@ def main():
                            bg="#5a2b2b", fg="#ffd9d4", activebackground="#7a3d3d",
                            activeforeground="#ffffff", relief="flat",
                            font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
-    btn_cancel.pack(side="right", padx=4)
+    btn_cancel.pack(side="right", fill="y", padx=4)
     btn_cancel.config(state="disabled")
     req_box = tk.Text(reqrow, height=2, highlightthickness=1, highlightbackground="#35445b", highlightcolor="#639eff", bg="#192438", fg="#d5dfef", insertbackground="#d5dfef",
                       font=("Consolas", 10), wrap="word", bd=0, padx=6, pady=3,
@@ -3910,8 +3892,7 @@ def main():
             post(lambda: (show_result("", base, "#e8a04c"), show_misses([], {}), show_plan({}),
                           show_refs({}), btn_cancel.config(state="normal")))
             tag = backend_tag()
-            sib = sibling_files(cfg.get("watch_file", "")) if mode not in ("c", "qa") else None
-            assets = (scan_assets(cfg.get("watch_file", ""))
+            assets = (scan_assets(origin[0])
                       if (is_html or mode in ("css", "js")) else [])
             an = len(assets)
             post(lambda n=an: lbl_assets.config(
@@ -3920,8 +3901,9 @@ def main():
             queued = 0
             while True:
                 try:
-                    code, lat, cut, misses, adds, plan, retry, refs = call_generate(
-                        sent, mode, style, on_piece, sib, assets)
+                    code, lat, cut, misses, adds, plan, retry, refs = generate_watched(
+                        sent, mode, style=style, on_piece=on_piece, watch=origin[0],
+                        assets=assets, refs=state["refs_on"], mockup=mockup)
                     break
                 except Busy:
                     # 后端一次只跑一条(评测脚本/另一个浮窗占着), 排队等而不是直接报 503
@@ -3944,7 +3926,7 @@ def main():
                         code2, applied = sitecustom.apply_site_custom(code, entry)
                         if applied:
                             code = code2
-                            custom_note = "已保持已选LOGO/轮播图/参数"
+                            custom_note = "已保持：" + "、".join(applied)
                 except Exception as exc:
                     log_err("套用已保存素材/参数失败：" + repr(exc)[:160])
             dot_note = ""
@@ -3966,6 +3948,14 @@ def main():
                     log_err("圆点位置调整跳过：" + str(exc)[:160])
                 except Exception as exc:
                     log_err("圆点位置调整异常：" + repr(exc)[:200])
+            if is_html and assets and not state["cancel"]:
+                paths = {a["path"] for a in assets}
+                used = {src.split("?")[0].split("#")[0].removeprefix("./")
+                        for src in re.findall(r"""(?:\bsrc\s*=\s*['"]|url\(\s*['"]?)([^'"\)]+)""", code, re.I)}
+                count = len(paths & used)
+                post(lambda n=count, total=an: lbl_assets.config(
+                    text="扫描 %d 张 · 引用 %d 张" % (total, n),
+                    fg="#93cbb0" if n else "#ffba68"))
             state["box_result"] = style == "boxes"
             state["last_origin"] = origin
             state["last_code"], state["last_topic"] = ("" if cut or state["cancel"] else code), topic

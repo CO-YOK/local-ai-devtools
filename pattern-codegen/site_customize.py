@@ -94,7 +94,17 @@ def _is_logo_img_tag(tag):
     return "logo" in base or "标志" in base or "标识" in base
 
 
+# 仅匹配本项目模板的三种内置标识，保留其他 SVG 图标。
+_EMBLEM = re.compile(
+    r'<svg class="(c-logo-svg|brand-svg|brand-svg footer-svg)" viewBox="0 0 64 64"([^>]*)>'
+    r'.*?</svg>(?P<brand><span class="c-brand">[^<]*</span>)?', re.S)
+_EMBLEM_CLASSES = {"c-logo-svg": "c-logo-img", "brand-svg": "brand-logo",
+                   "brand-svg footer-svg": "footer-logo"}
+
+
 def has_logo_image(html):
+    if _EMBLEM.search(html or ""):
+        return True
     return any(_is_logo_img_tag(m.group(0))
                for m in re.finditer(r'<img\b[^>]*>', html or "", re.I | re.S))
 
@@ -120,7 +130,16 @@ def replace_logo_sources(html, new_src):
         return _replace_attr(tag, "src", new_src)
 
     out = re.sub(r'<img\b[^>]*>', sub, html or "", flags=re.I | re.S)
-    return out, count["n"]
+
+    def emblem(m):
+        count["n"] += 1
+        label = html_lib.unescape(_attr(m.group(2), "aria-label"))
+        # 经典模板的文字和图标共同构成占位 Logo，完整图文标识无需重复文字。
+        suffix = "" if m.group(1) == "c-logo-svg" else (m.group("brand") or "")
+        return '<img class="%s" src="%s" alt="%s">%s' % (
+            _EMBLEM_CLASSES[m.group(1)], html_lib.escape(new_src), html_lib.escape(label), suffix)
+
+    return _EMBLEM.sub(emblem, out), count["n"]
 
 
 def _relative_asset_dir(src, default="images"):

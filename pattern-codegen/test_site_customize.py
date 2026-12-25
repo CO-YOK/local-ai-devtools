@@ -21,6 +21,14 @@ def ck(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name + ((" | " + str(detail)[:160]) if detail and not cond else ""))
 
 
+fallback, _ = st.build_site_page("明宏集团企业门户", [])
+icon = '<svg class="search"></svg>'
+changed, hits = sc.replace_logo_sources(fallback + icon, "images/logo.png")
+ck("内置标志可替换，保留无关图标", sc.has_logo_image(fallback) and hits > 0
+   and sc.get_logo_src(changed) == "images/logo.png" and icon in changed
+   and '<span class="c-brand">' not in changed)
+ck("再次替换图片", sc.replace_logo_sources(changed, "images/logo2.png")[1] == hits)
+
 CLASSIC_ASSETS = [
     {"path": "images/logo.png", "w": 240, "h": 80, "bytes": 3000},
     {"path": "images/banner.jpg", "w": 1600, "h": 500, "bytes": 20000},

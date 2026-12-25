@@ -3,6 +3,7 @@ import ctypes.wintypes
 import json
 from pathlib import Path
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,32 @@ def widgets(parent):
     for child in parent.winfo_children():
         yield child
         yield from widgets(child)
+
+
+def check_assets(folder, app):
+    import site_template
+    import logo_assets
+
+    # 构造一个含未压缩 RGB 合并图的 PSD，验证扫描、请求序列化和模板引用。
+    header = struct.pack(">4sH6xHIIHH", b"8BPS", 1, 3, 40, 120, 8, 3)
+    psd = folder / "logo.psd"
+    psd.write_bytes(header + bytes(14) + bytes([125]) * (40 * 120 * 3))
+    images = folder / "images"
+    images.mkdir()
+    png = logo_assets.psd_to_png_bytes(psd)
+    for name in ("banner", "banner2", "banner3", "1", "2"):
+        (images / (name + ".png")).write_bytes(png)
+    watch = str(folder / "index.html")
+    Path(watch).touch()
+    assets = app["scan_assets"](watch)
+    assert len(assets) == 6 and (images / "logo.png").read_bytes() == png
+    with patch.dict(app, _call_stream=lambda data, callback: json.loads(data)):
+        body = app["generate_watched"]("明宏集团企业门户", "site", style="site",
+                                       watch=watch, assets=assets, refs=False, on_piece=print)
+    assert body["assets"] == assets and body["refs"] is False
+    assert all(isinstance(name, str) for name in body.get("names", []))
+    html, _ = site_template.build_site_page(body["text"], body["assets"], body.get("files"))
+    assert all(a["path"] in html for a in assets)
 
 
 def check(folder, with_file):
@@ -38,6 +65,22 @@ def check(folder, with_file):
             saved = json.loads(config.read_text(encoding="utf-8"))
             assert saved["refs_on"] is with_file
             assert saved["watch_file"] == (str(target) if with_file else "")
+            if with_file:
+                # 让首次文件轮询完成；空白页面不会触发模型推理。
+                ready = tk.BooleanVar(master=root)
+                root.after(260, lambda: ready.set(True))
+                root.wait_variable(ready)
+                buttons = {w.cget("text"): w for w in widgets(root) if isinstance(w, tk.Button)}
+                more, logo = buttons["高级"], buttons["替换 Logo"]
+                assert more.winfo_ismapped() and not logo.winfo_ismapped()
+                for expanded in (True, False):
+                    more.invoke()
+                    root.update_idletasks()
+                    for label in ("替换 Logo", "导出成品", "联网设置", "新话题"):
+                        tool = buttons[label]
+                        assert bool(tool.winfo_ismapped()) == expanded
+                        if expanded:
+                            assert tool.winfo_x() + tool.winfo_width() <= tool.master.winfo_width()
             entered.append(True)
         finally:
             root.destroy()
@@ -47,6 +90,8 @@ def check(folder, with_file):
          patch.object(tk.Tk, "mainloop", inspect):
         main()
     assert entered, "浮窗未进入事件循环"
+    if with_file:
+        check_assets(folder, main.__globals__)
 
 
 if __name__ == "__main__":

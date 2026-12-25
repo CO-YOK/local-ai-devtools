@@ -49,6 +49,14 @@ def suites():
          py("test_c_fixed.py"), sys.executable, "FAIL"),
         ("assist", "浮窗离线辅助逻辑单测（assist.py / retrieval.py）",
          py("-m", "unittest", "-v", "test_assist.py"), sys.executable, "FAIL"),
+        ("dot_position", "轮播圆点位置识别与调整回归", py("test_dot_position.py"),
+         sys.executable, "FAIL"),
+        ("site_customize", "网页换 LOGO/轮播图/改参数回归", py("test_site_customize.py"),
+         sys.executable, "FAIL"),
+        ("qa_memory", "问答历史、截图副本与用量统计回归", py("test_qa_memory.py"),
+         sys.executable, "FAIL"),
+        ("online_enhance", "联网增强（假接口）流式/视觉/错误处理回归", py("test_online_enhance.py"),
+         sys.executable, "FAIL"),
     ]
     for flag in ("--testtopic", "--testwrite", "--testrefs", "--testdev", "--testscaffold"):
         out.append(("floater" + flag, "ai浮窗.pyw " + flag,

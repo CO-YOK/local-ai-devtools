@@ -88,7 +88,7 @@ def _pick_brand(topic):
         cand = str(cand or "").strip(" ：:，,。；;")
         cand = re.split(r"\s+[-—–|｜]\s+|[-—–|｜]\s*Vue|Vue\s*3?\s*核心|核心特性", cand, maxsplit=1, flags=re.I)[0]
         cand = re.sub(r"[：:].*$", "", cand).strip(" ：:，,。；;")
-        return cand
+        return re.sub(r"^(?:请)?(?:制作|创建|设计|生成|开发)(?:一个)?", "", cand)
 
     for m in re.finditer(
             r"(?:把|将)\s*[^，,。；;\n]{1,24}?(?:改成|改为|换成|替换成|替换为|更换成|更换为)\s*"
@@ -516,11 +516,147 @@ _LOGO_SVG = (
 )
 
 
+def _portal_consultation(topic, home, assets, files):
+    """只提取静态文本、主题色和已扫描的本站图片，不执行或复制首页脚本。"""
+    from site_template import usable_assets
+    from site_customize import get_logo_src
+
+    def text(pattern, source=home):
+        m = re.search(pattern, source, re.I | re.S)
+        return html.unescape(re.sub(r"<[^>]+>", "", m[1])).strip() if m else ""
+
+    title = text(r"<title[^>]*>(.*?)</title>")
+    brand = text(r'aria-label="([^"]{2,48})首页"') or re.split(r"[·|｜—]|\s+-\s+", title)[0].strip()
+    if not brand or brand in ("首页", "网站首页", "企业门户"):
+        brand = _pick_brand(topic)
+    assets = usable_assets(assets, brand, topic)
+    available = {a["path"] for a in assets}
+    logo, banners = _pick_images(assets)
+    def local(src, fallback):
+        path = html.unescape(src).split("?")[0].removeprefix("./")
+        return path if path in available else fallback
+
+    mark = local(get_logo_src(home), logo["path"] if logo else "")
+    image = local(text(r'<img[^>]+src="([^"]+)"[^>]+class="c-about-img"'),
+                  banners[0]["path"] if banners else "")
+    about = text(r'class="c-about-text"[^>]*>\s*<p>(.*?)</p>')
+    if not about:
+        about = text(r'<meta name="description" content="([^"]+)"')
+    copyright_line = text(r'<footer\b[^>]*>.*?<p[^>]*>([^<]*©.*?)</p>')
+    colors = re.findall(r'--(?:c-blue|primary|brand)\s*:\s*(#[0-9a-fA-F]{6})\b', home)
+    color = colors[-1] if colors else "#1b6ca8"
+    # 题目点名的业务优先，否则沿用首页简介中的主营业务。
+    items = text(r'(?:列表|业务|选项|服务项目)(?:包含|包括|为|有|[：:])\s*([^。；\n]+)', topic)
+    items = re.split(r'[，,](?:输入|支持|点击|用|通过|并)', items)[0]
+    items = re.sub(r'(?:共)?[一二三四五六七八九十0-9]+[个项种条]+$', '', items.strip())
+    if not items:
+        items = text(r'(?:业务覆盖|业务涵盖|主营业务[为：:]?|提供)([^。，]+?)(?:等方向|等业务|和最新资讯|与最新资讯|，|。|$)', about)
+    services = list(dict.fromkeys(x.strip(' “”「」') for x in re.split('[、,，]', items)
+                                  if 0 < len(x.strip()) <= 18))
+    if not services:
+        services = ["业务咨询", "合作洽谈", "意见反馈"]
+    logo_html = '<img class="brand-logo" src="%s" alt="%s">' % (_esc(mark), _esc(brand)) if mark else _esc(brand)
+    image_html = '<img class="photo" src="%s" alt="">' % _esc(image) if image else ""
+    values = dict(brand=_esc(brand), logo=logo_html, image=image_html, color=color,
+                  home="index.html" if _has_file(files, "index.html") else "#about",
+                  about=_esc(about or "请选择您关注的业务，填写咨询内容。"),
+                  copyright=_esc(copyright_line or "© " + brand + " 版权所有"),
+                  services=_json_for_script(services[:16]))
+    code = re.sub(r"@@(\w+)@@", lambda m: values[m[1]], _CONSULTATION)
+    return code, ["企业配套页", "品牌：" + brand, "咨询方向：" + "、".join(services[:16])]
+
+
+_CONSULTATION = r"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>关于我们与业务咨询 · @@brand@@</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#1f2937;font:15px/1.65 "Microsoft YaHei",sans-serif;--theme:@@color@@}
+.wrap{width:min(1180px,94%);margin:auto}header,section,form{background:white}
+header{border-bottom:1px solid #dfe5ea}header .wrap,nav,.line,.actions{display:flex;align-items:center;justify-content:space-between;gap:18px}
+header .wrap{min-height:92px}a{color:inherit;text-decoration:none}a:hover{color:red}
+.brand-logo{display:block;max-height:64px;max-width:min(280px,46vw)}nav a:last-child,small,strong,.number{color:var(--theme)}
+main{padding:22px 0}.intro{display:flex;align-items:stretch;overflow:hidden;border-left:4px solid var(--theme)}
+.intro div{flex:1;padding:22px 30px}.photo{width:32%;height:164px;object-fit:cover;align-self:center}
+h1,h2,p{margin:0}h1{font-size:25px;margin:2px 0 6px}h2{font-size:19px}.intro p,footer,.help{color:#586879}
+.columns{display:grid;grid-template-columns:2fr 3fr;gap:20px;margin-top:20px}
+.columns section,form{padding:22px 28px}.number{margin-right:10px;font-size:14px}
+input,textarea,button{font:inherit;border:1px solid #cad5df;border-radius:4px;background:white;padding:8px 12px;color:inherit}
+input,textarea{width:100%;display:block;margin:5px 0 10px}textarea{resize:vertical}
+button{cursor:pointer}button:hover:not(:disabled),input:focus,textarea:focus{border-color:var(--theme)}
+label{display:block;margin-top:12px}.help,small,footer{font-size:13px}
+ul{padding:0;list-style:none;margin:12px 0}li button{display:flex;justify-content:space-between;width:100%;margin-top:7px}
+li button[aria-pressed=true]{color:var(--theme);border-color:currentColor;background:#f5f9fc;font-weight:bold}
+.actions{margin-top:14px}.submit{background:var(--theme);border-color:transparent;color:white;padding:9px 23px}
+.submit:disabled{background:#dae1e8;color:#536477;cursor:not-allowed}
+.preview{background:#f3f6f9;padding:9px 14px;overflow-wrap:anywhere}.success{color:#166440;margin-top:8px}
+footer{text-align:center;padding:0 12px 20px}[v-cloak]{display:none}
+@media(max-width:760px){.columns{grid-template-columns:1fr}.photo{display:none}nav{gap:10px;font-size:13px}nav a:nth-child(2){display:none}.actions,.line{flex-wrap:wrap;gap:6px}.columns section,form,.intro div{padding:16px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="@@home@@">@@logo@@</a>
+<nav><a href="@@home@@">首页</a><a href="#about">关于我们</a><a href="#app">业务咨询</a></nav></div></header>
+<main class="wrap">
+<section class="intro" id="about"><div><small>关于我们</small><h1>@@brand@@</h1><p>@@about@@</p></div>@@image@@</section>
+<div class="columns" id="app" v-cloak>
+<section>
+<div class="line"><h2><span class="number">01</span>选择业务</h2><strong id="count">共 {{ filtered.length }} 项</strong></div>
+<label>搜索业务<input type="search" v-model.trim="keyword" placeholder="输入业务关键词"></label>
+<p class="help" v-show="changes">已调整筛选 {{ changes }} 次</p>
+<ul><li v-for="item in filtered" :key="item"><button type="button" :aria-pressed="selected===item" @click="select(item)">{{ item }}<span>{{ selected===item ? '已选' : '选择' }}</span></button></li></ul>
+<p v-if="!filtered.length">没有匹配的业务。<button type="button" @click="keyword=''">清空筛选</button></p>
+</section>
+<form @submit.prevent="submitForm" @input="sent=false">
+<h2><span class="number">02</span>填写咨询信息</h2>
+<label>姓名<input id="name" v-model.trim="form.name" maxlength="40" required placeholder="请输入姓名"></label>
+<label>咨询内容<textarea rows="2" v-model.trim="form.message" maxlength="500" placeholder="请简要说明您的需求（选填）"></textarea></label>
+<div class="preview" aria-live="polite"><span v-if="form.name">{{ form.name }}，</span>您选择了<strong>{{ selected || '暂无匹配业务' }}</strong><p v-if="form.message">{{ form.message }}</p></div>
+<div class="actions"><span class="help">仅在本页预览，信息不会上传。</span><button class="submit" :disabled="!canSubmit">提交咨询</button></div>
+<p class="success" v-if="sent" role="status">提交成功，已在本页确认您的{{ selected }}咨询。</p>
+</form>
+</div></main>
+<footer>@@copyright@@</footer>
+<script src="./assets/vue3.js"></script>
+<script>
+Vue.createApp({
+  data(){
+    const services=@@services@@;
+    return {services,keyword:'',changes:0,selected:services[0],form:{name:'',message:''},sent:false};
+  },
+  created(){this.keyword=(new URLSearchParams(location.search).get('q') || '').trim()},
+  computed:{
+    filtered(){return this.services.filter(item=>item.toLowerCase().includes(this.keyword.toLowerCase()))},
+    canSubmit(){return Boolean(this.form.name.trim() && this.selected)}
+  },
+  watch:{
+    keyword(){
+      this.changes++;
+      this.sent=false;
+      if(!this.filtered.includes(this.selected)) this.selected=this.filtered[0] || '';
+    }
+  },
+  methods:{
+    select(item){this.selected=item;this.sent=false},
+    submitForm(){if(this.canSubmit) this.sent=true}
+  }
+}).mount('#app')
+</script>
+</body>
+</html>"""
+
+
 def build_vue3_demo_page(topic, assets, files=None):
     """生成离线的 Vue 3 核心特性演示页面，返回 (html, notes)。"""
     topic = str(topic or "")
     assets = _clean_assets(assets)
     files = files or {}
+    home = next((v for k, v in files.items() if k.lower() == "index.html" and isinstance(v, str)), "")
+    if (_has_file(files, "model.html") or re.search(r"<(?:header|title|nav)\b", home, re.I)
+            or re.search(r"业务咨询|咨询表单|配套页", topic)):
+        return _portal_consultation(topic, home, assets, files)
     from site_template import usable_assets
     brand = _pick_brand(topic)
     assets = usable_assets(assets,brand,topic)

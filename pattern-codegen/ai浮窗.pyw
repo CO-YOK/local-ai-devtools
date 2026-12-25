@@ -137,7 +137,7 @@ def read_source(path):
 HTML_EXTS = (".html", ".htm")
 JS_EXTS = (".js", ".mjs")
 STYLE_NAME = {"css": "HTML+CSS", "plain": "纯 HTML", "split": "外链分文件", "vue": "Vue 2",
-              "vue3": "Vue 3", "vuedemo": "Vue 演示模板", "site": "企业模板·多行业", "boxes": "盒模型"}
+              "vue3": "Vue 3", "vuedemo": "Vue 配套页", "site": "企业模板·多行业", "boxes": "盒模型"}
 LABEL_STYLE = {v: k for k, v in STYLE_NAME.items()}
 MODE_BY_STYLE = {"css": "web", "plain": "web_plain", "split": "web_split", "vue": "web",
                  "vue3": "web", "vuedemo": "vuedemo", "site": "site", "boxes": "web"}
@@ -173,7 +173,7 @@ def sibling_files(path, limit=6, cap=200000):
     if not path or not d or not os.path.isdir(d):
         return out
     try:
-        names = sorted(os.listdir(d))
+        names = sorted(os.listdir(d), key=lambda n: (n.lower() not in ("index.html", "model.html"), n))
     except Exception:
         return out
     for n in names:
@@ -1139,7 +1139,7 @@ def backup_file(path, raw=None, tag="", record=True):
 
 
 def make_companion_vue_page(html_path, topic=None):
-    """根据当前 HTML 的题面，在同目录生成/替换 Vue 3 演示页 model.html。
+    """根据当前 HTML 的题面，在同目录生成/替换 Vue 3 配套页 model.html。
     返回 (状态文字, 是否成功)。生成前备份旧 model.html，并自动放置 assets/vue3.js。"""
     path = str(html_path or "")
     if not path or not os.path.isfile(path):
@@ -1162,12 +1162,16 @@ def make_companion_vue_page(html_path, topic=None):
         return "缺少 vue3_template.py：" + str(e)[:80], False
     try:
         assets = scan_assets(path)
-        files = {}
-        for name in os.listdir(base):
-            fp = os.path.join(base, name)
-            if os.path.isfile(fp) and name.lower().endswith((".html", ".htm")):
-                files[name] = ""
-        files["model.html"] = ""
+        files = sibling_files(path)
+        # 配套页要继承首页的品牌、配图、简介和版权。保留已写入的独立咨询题面。
+        if "index.html" not in files:
+            files["index.html"] = read_source(path)
+        files.setdefault("model.html", "")
+        if os.path.isfile(target):
+            original = extract_topic(target)[0]
+            if (original and original != topic and not re.search(r"列表包含|咨询表单", topic)
+                    and re.search(r"咨询|列表包含|关键词筛选", original)):
+                topic = original + ("\n" + topic if topic not in original else "")
         code, notes = build_vue3_demo_page(topic, assets, files)
         try:
             ensure_vue_runtime(target, "vue3.js")
@@ -1233,14 +1237,14 @@ def looks_like_vue_page(html_path):
 
 
 def default_vue_topic(html_path):
-    """给没有题面注释、名字叫 model.html 的文件补一个默认 Vue 演示题面。"""
+    """给没有题面注释、名字叫 model.html 的文件补一个默认 Vue 配套页题面。"""
     brand = guess_brand_from_html(html_path)
     if not brand:
         sibling = os.path.join(os.path.dirname(os.path.abspath(html_path)), "index.html")
         if os.path.isfile(sibling):
             brand = guess_brand_from_html(sibling)
     name = ("“" + brand + "”的 ") if brand else ""
-    return ("请用 Vue 3 制作" + name + "Vue 核心特性演示页：包含双大括号数据绑定、"
+    return ("请用 Vue 3 制作" + name + "业务咨询配套页：沿用首页品牌与业务，支持业务筛选、姓名与咨询内容预览，包含双大括号数据绑定、"
             "v-bind/v-on/v-if/v-show/v-for 指令、计算属性、监听器和表单元素。")
 
 
@@ -1932,7 +1936,7 @@ def main():
             trigger(state["topic"], write=False, force=True, preview_only=True)
 
     style_choices = (("css", "HTML+CSS"), ("plain", "纯 HTML"), ("split", "外链分文件"),
-                     ("vue", "Vue 2"), ("vue3", "Vue 3"), ("vuedemo", "Vue 演示模板"),
+                     ("vue", "Vue 2"), ("vue3", "Vue 3"), ("vuedemo", "Vue 配套页"),
                      ("site", "企业模板·多行业"), ("boxes", "盒模型"))
     for i, (val, label) in enumerate(style_choices):
         btn = tk.Button(styleSeg, text=label, command=lambda v=val: pick_style(v),
@@ -3705,6 +3709,9 @@ def main():
                 mode = lang
             else:
                 mode = MODE_BY_STYLE.get(state["style"], "web")
+        if (mode == "web" and state["style"] == "vue3"
+                and os.path.basename(origin[0]).lower() == "model.html"):
+            mode = "vuedemo"
         qa_domain = "综合"
         if is_question(topic):        # ？开头就是提问, 优先级高于文件类型和网页风格
             mode, write = "qa", False
@@ -3883,7 +3890,7 @@ def main():
                 if not ok:
                     raise RuntimeError("后端启动失败，请手动运行 启动.bat")
             base = ("AI 回答中…（约 5-20 秒）" if is_qa else
-                    "Vue 3 演示模板生成中…" if mode == "vuedemo" else
+                    "Vue 3 配套页生成中…" if mode == "vuedemo" else
                     "企业模板·多行业生成中…" if mode == "site" else
                     "AI 生成中…（约 10-30 秒）" if not is_html
                     else "AI 生成中…（网页约 15-40 秒）")
@@ -3967,7 +3974,7 @@ def main():
             else:
                 wb = write_back_watched(topic, code, force=auto_replace) if write else ""
             tail = (" · 问答模式" if is_qa else
-                    " · Vue 3 演示模板（示例数据可改）" if mode == "vuedemo" else
+                    " · Vue 3 配套页（示例数据可改）" if mode == "vuedemo" else
                     " · 企业模板·多行业（文案为示例，可继续改）" if mode == "site" else
                     " · 下载即 GBK" if not is_html
                     else " · " + STYLE_NAME.get(state["style"], "HTML+CSS"))
@@ -3986,7 +3993,7 @@ def main():
             elif rs in ("crash", "fail"):
                 tail += " · 运行崩了" if rs == "crash" else " · 退出码非0"
             head = ("AI 回答 · 小模型常识有限，别当权威" if is_qa
-                    else "Vue 3 演示模板 · 离线结构化生成 · " if mode == "vuedemo"
+                    else "Vue 3 配套页 · 离线结构化生成 · " if mode == "vuedemo"
                     else "企业模板·多行业 · 离线结构化生成 · " if mode == "site"
                     else "AI 生成(" + tag + ") · 需人工核验 · " if tag
                     else "AI 生成 · 需人工核验 · ")
@@ -4140,7 +4147,7 @@ def main():
             raw = "<!-- 题目：" + topic + " -->"
             note = ""
             auto_topic = True
-            log_err("model.html 无题面注释，自动套用默认 Vue 演示题面")
+            log_err("model.html 无题面注释，自动套用默认 Vue 配套页题面")
         if note and lang == "html" and os.path.basename(path).lower() != "model.html":
             # 当前页面开头缺题面注释（常见于从备份/别处覆盖回来）：从同目录页面补回，
             # 不补的话“图片/LOGO 变化自动重新生成”会因为 state["topic"] 为空而一直不动作。

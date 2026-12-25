@@ -1827,7 +1827,8 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
         out.append('<div class="c-about-ph" aria-hidden="true">配图待补充</div>')
     out.append('<div class="c-about-text">')
     out.append(f"<p>{_esc(about_text)}</p>")
-    out.append('<a class="c-detail" href="#">详细&gt;&gt;</a>')
+    detail = "model.html#about" if model_exists else "#"
+    out.append(f'<a class="c-detail" href="{detail}">详细&gt;&gt;</a>')
     out.append("</div></div>")
     out.append("</div>")
 
@@ -1878,7 +1879,9 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
     out.append('<footer class="c-footer">')
     out.append('<div class="c-container">')
     out.append('<p class="c-copy-title">版权信息</p>')
-    out.append(f'<p>© <span id="copyYear">2026</span> {brand_e} 版权所有 · 保留所有权利</p>')
+    owner = re.search(r"(?:页脚版权|版权声明|版权信息)\s*[：:]?\s*(\d{6,16}\s*[一-龥]{2,10})", text)
+    suffix = " · " + _esc(owner[1]) if owner else ""
+    out.append(f'<p>© <span id="copyYear">2026</span> {brand_e} 版权所有 · 保留所有权利{suffix}</p>')
     out.append("</div>")
     out.append("</footer>")
     out.append("<script>")
@@ -1911,14 +1914,14 @@ def exam_links(text):
     """有配套目标时同窗口打开，否则按原页刷新。"""
     rules = {}
     paired = bool(re.search(r'\bmodel\.html\b', text, re.I))
-    pattern = r'(?:[“「"『]([^”」"』\n]{1,16})[”」"』]|(?:^|[；;，。\n])\s*([\w·]{2,10}?))\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页|当前窗口|空链接)'
+    pattern = r'(?:[“「"『]([^”」"』\n]{1,16})[”」"』]|(?:^|[；;，。\n])\s*([\w·]{2,10}?))\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页刷新|当前页|当前窗口|空链接)'
     for m in re.finditer(pattern, text):
         label, mode = m[1] or m[2], m[3]
         if mode == '空链接':
             rule = '#', ''
         elif mode == '新窗口':
             rule = 'model.html', ' target="_blank" rel="noopener"'
-        elif mode == '刷新当前' and not paired:
+        elif mode == '当前页刷新' or (mode == '刷新当前' and not paired):
             rule = '', ''
         else:
             rule = 'model.html', ' target="_self"'

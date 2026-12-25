@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""生成「原地升级包」：只装代码/文档/网页资源，不含模型与 Python 运行时（那 947MB 几乎不变）。
+"""生成「原地升级包」：安装包带程序更新和模拟题教程，不含模型与 Python 运行时（那 947MB 几乎不变）。
 对方机器无论是哪个旧版，跑一次 更新.bat 就对齐到本版本。
 
 产出：dist\\pattern-codegen-patch-<版本>.zip
@@ -114,6 +114,8 @@ def main():
         for path in vsix:
             z.write(path, "pc-patch/可选扩展/" + path.name)
         z.writestr("pc-patch/升级说明.txt", GUIDE.encode("utf-8-sig"))
+        tutorial = ROOT / "docs" / "模拟题网站作业教程.md"
+        z.write(tutorial, "pc-patch/使用教程/模拟题网站作业教程.md")
         z.writestr("pc-patch/VERSION.txt",
                    io.open(os.path.join(SRC, "VERSION.txt"), "rb").read())
         # update.ps1 必须带 BOM，否则 PowerShell 5.1 按 GBK 读中文会打断引号配对

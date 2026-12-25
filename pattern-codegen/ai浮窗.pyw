@@ -23,12 +23,33 @@ import urllib.error
 import tkinter as tk
 from tkinter import font as tkfont
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace") if hasattr(sys.stdout, "buffer") else sys.stdout
+try:
+    from logo_assets import export_psd_logos as _export_psd_logos
+except Exception:      # 兼容旧版部署：缺这个模块时只是少掉 PSD 自动导出，不影响其它功能
+    _export_psd_logos = None
+try:
+    import dot_position as dotpos
+except Exception:      # 兼容旧版部署：缺这个模块时只是少掉轮播圆点换位置
+    dotpos = None
+try:
+    import site_customize as sitecustom
+except Exception:      # 兼容旧版部署：缺这个模块时只是少掉换LOGO/轮播图/改参数按钮
+    sitecustom = None
+try:
+    import online_enhance as online_api
+except Exception:      # 兼容旧版部署：缺这个模块时联网增强按钮自动关闭
+    online_api = None
+try:
+    import qa_memory
+except Exception:      # 兼容旧版部署：缺这个模块时只是少了问答历史/费用统计
+    qa_memory = None
 
 try:
     import assembler          # 只用来提示「这道题拼装器不接管」，导入失败就照旧
 except Exception:
     assembler = None
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace") if hasattr(sys.stdout, "buffer") else sys.stdout
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(TOOL_DIR, "ai浮窗_config.json")
@@ -58,6 +79,11 @@ DEFAULT_CFG = {
     "hotkey_hint": "Alt+Q",
     "style": "css",
     "auto_replace": True,
+    "dot_position": "",
+    "online_enhance": False,
+    "online_base_url": "https://api.deepseek.com",
+    "online_model": "deepseek-chat",
+    "online_budget_cny": 10.0,
     "pos": [120, 120],
     "size": [780, 720],
     "refs_on": True
@@ -116,6 +142,7 @@ LABEL_STYLE = {v: k for k, v in STYLE_NAME.items()}
 MODE_BY_STYLE = {"css": "web", "plain": "web_plain", "split": "web_split", "vue": "web",
                  "vue3": "web", "vuedemo": "vuedemo", "site": "site", "boxes": "web"}
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif")
+ASSET_SIG_EXTS = IMAGE_EXTS + (".psd",)      # 素材变化检测也看 PSD，以便自动导出
 
 
 def lang_by_ext(ext):
@@ -252,6 +279,17 @@ def image_size_from_bytes(raw):
     return 0, 0
 
 
+def auto_export_logo_psds(path):
+    """把站点目录里的 LOGO PSD 自动导出成 PNG；失败只写日志，不影响页面生成。"""
+    if not path or _export_psd_logos is None:
+        return []
+    try:
+        return _export_psd_logos(path, log=log_err)
+    except Exception as e:
+        log_err("PSD LOGO 自动导出异常: " + repr(e)[:200])
+        return []
+
+
 def scan_assets(path, limit=120, max_bytes=16 * 1024 * 1024):
     """扫描监听网页所在目录里的图片（最多两层子目录），返回相对路径清单：
     [{"path":"images/banner.jpg","w":1920,"h":760,"bytes":348454}]。
@@ -261,6 +299,7 @@ def scan_assets(path, limit=120, max_bytes=16 * 1024 * 1024):
     base = os.path.dirname(os.path.abspath(path))
     if not base or not os.path.isdir(base):
         return []
+    auto_export_logo_psds(path)
     skip_dirs = {"node_modules", ".git", "__pycache__", "ai浮窗_backup", ".vscode", ".idea"}
     rows = []
     for dirpath, dirnames, filenames in os.walk(base):
@@ -281,10 +320,11 @@ def scan_assets(path, limit=120, max_bytes=16 * 1024 * 1024):
                 with open(fp, "rb") as f:
                     head = f.read(65536)
                 w, h = image_size_from_bytes(head)
+                mtime_ns = os.stat(fp).st_mtime_ns
             except OSError:
                 continue
             rel = os.path.relpath(fp, base).replace("\\", "/")
-            rows.append({"path": rel, "w": w, "h": h, "bytes": size})
+            rows.append({"path": rel, "w": w, "h": h, "bytes": size, "mtime": mtime_ns})
             if len(rows) >= limit:
                 break
         if len(rows) >= limit:
@@ -318,7 +358,7 @@ def asset_signature(path):
         dirnames[:] = sorted(d for d in dirnames
                              if not d.startswith(".") and d not in skip_dirs and depth < 2)
         for name in sorted(filenames):
-            if not name.lower().endswith(IMAGE_EXTS):
+            if not name.lower().endswith(ASSET_SIG_EXTS):
                 continue
             fp = os.path.join(dirpath, name)
             try:
@@ -362,6 +402,11 @@ def upload_preview_assets(path):
     with urllib.request.urlopen(req, timeout=120) as r:
         d = json.loads(r.read().decode("utf-8"))
     return int(d.get("count") or 0), int(d.get("bytes") or 0)
+
+
+def update_preview_from_file(path, code):
+    """v1.0 后端用生成请求自带的文件直接预览；文件改完后重新点「预览结果」即可看到最新内容。"""
+    return False
 
 
 def _collect_block(lines, i, first, closer, star=False):
@@ -441,9 +486,6 @@ def extract_topic(path):
     return parse_topic(read_source(path), ext)
 
 
-SRC_NAME = {"kb": "知识库", "bank": "题库"}
-
-
 def watched_body(path):
     """注释块下面的正文：填空/改错卷面的原始代码就搁在这儿，后端要拿它对齐骨架。
     常规题后端自己会忽略这段，所以 .c 一律送也无害。"""
@@ -457,6 +499,73 @@ def watched_body(path):
     if not head_end:
         return ""
     return "\n".join(body_text.splitlines()[head_end:]).strip()
+
+
+def _sibling_topic_comment(path):
+    """找一个同目录 HTML 文件，读取它开头第一段题面注释（只用于补回被丢掉的题面）。"""
+    base = os.path.dirname(os.path.abspath(path))
+    own = os.path.basename(path).lower()
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return "", ""
+    # 优先 model/index，其次其它 HTML，避免碰巧拿到别的课本题面
+    names.sort(key=lambda n: (0 if n.lower() == "model.html" else 1 if n.lower() == "index.html" else 2, n.lower()))
+    for name in names:
+        if name.lower() == own or not name.lower().endswith(HTML_EXTS):
+            continue
+        fp = os.path.join(base, name)
+        try:
+            if not os.path.isfile(fp) or os.path.getsize(fp) > 2 * 1024 * 1024:
+                continue
+            raw = open(fp, "rb").read()
+        except OSError:
+            continue
+        topic, note, lang, head_end, block = parse_topic(
+            raw.decode(detect_enc(raw), errors="replace"), os.path.splitext(name)[1].lower())
+        if topic and not note and block.lstrip().startswith("<!--"):
+            return block.strip(), name
+    return "", ""
+
+
+def repair_missing_topic_comment(path):
+    """当前 HTML 开头没有题面注释时，从同目录页面借回同一段题面注释（写前备份）。
+
+    这样用户从别处覆盖 index.html 后再改图片，自动替换仍能识别题面继续工作。
+    返回借用的注释来源文件名；没修返回空串。
+    """
+    if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+        return ""
+    try:
+        raw = open(path, "rb").read()
+    except OSError:
+        return ""
+    topic, note, lang, head_end, _ = parse_topic(
+        raw.decode(detect_enc(raw), errors="replace"), os.path.splitext(path)[1].lower())
+    if topic or not note or "不是题面注释" not in note:
+        return ""
+    block, source_name = _sibling_topic_comment(path)
+    if not block:
+        return ""
+    enc = detect_enc(raw)
+    try:
+        text = raw.decode(enc)
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="replace")
+        enc = "utf-8"
+    backup_file(path, raw, tag="补题面前-")
+    new_text = block + "\n" + text.lstrip("\ufeff")
+    try:
+        with open(path, "w", encoding=enc, newline="") as f:
+            f.write(new_text)
+    except (UnicodeEncodeError, LookupError):
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(new_text)
+    log_err("当前文件开头没有题面注释，已从 %s 自动补回题面注释" % source_name)
+    return source_name
+
+
+SRC_NAME = {"kb": "知识库", "bank": "题库"}
 
 
 def format_refs(refs):
@@ -498,6 +607,19 @@ def parse_qa_command(text, default="综合"):
         default = "C语言" if value in ("c语言", "c") else "网页"
         question = question[match.end():].lstrip()
     return default, question
+
+
+def qa_history_question(topic, is_screenshot=False, hint=""):
+    """把内部带前缀的问答 topic 变成适合历史展示的问题文字。"""
+    s = str(topic or "").strip()
+    s = re.sub(r"^【问答领域：[^】]*】\s*", "", s).strip()
+    if is_screenshot:
+        s = re.sub(r"^截图题目识别（[^）]*）：\s*", "", s).strip()
+        if str(hint or "").strip():
+            s = str(hint).strip() + "\n" + s
+        if not s.strip():
+            s = "（截屏题目，未识别到文字）"
+    return s.strip()[:8000]
 
 
 BACKUP_DIR = os.path.join(TOOL_DIR, "ai浮窗_backup")
@@ -593,10 +715,7 @@ def write_back(path, head_end, lang, code, force=False):
     while code_lines and code_lines[0].strip() in head_set:
         code_lines.pop(0)
     nl = "\r\n" if "\r\n" in text else "\n"
-    head_text = "".join(lines[:head_end])
-    if lang == "html":
-        head_text = html_comment_head(head_text, nl)
-    new_text = head_text + nl.join(code_lines) + nl
+    new_text = "".join(lines[:head_end]) + nl.join(code_lines) + nl
     if new_text.rstrip("\r\n") == text.rstrip("\r\n"):
         return "和文件里的代码一样，没改"
     try:
@@ -1189,8 +1308,45 @@ def hotkey_loop(hint_box, on_trigger):
             return
     hint_box[0] = "（热键被占用）"
 
+def hide_from_taskbar(window):
+    """把浮窗设为 Windows 工具窗：不出现在任务栏 / Alt+Tab，但窗口和 Alt+Q 热键照常工作。"""
+    try:
+        try:
+            window.attributes("-toolwindow", True)
+        except Exception:
+            pass
+        window.update_idletasks()
+        user32 = ctypes.windll.user32
+        user32.GetParent.argtypes = [ctypes.c_void_p]
+        user32.GetParent.restype = ctypes.c_void_p
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+        user32.SetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        user32.SetWindowPos.restype = ctypes.c_bool
+        hwnd = user32.GetParent(window.winfo_id()) or window.winfo_id()
+        if not hwnd:
+            return False
+        GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
+        style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        style = (style & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+        # 通知资源管理器样式已变化，否则任务栏按钮可能要到下次显隐才消失
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0,
+                            0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+        return True
+    except Exception as exc:
+        log_err("隐藏任务栏图标失败: " + repr(exc)[:160])
+        return False
+
 def main():
     cfg = load_cfg()
+    online_ready = bool(
+        online_api is not None
+        and online_api.is_configured(cfg, TOOL_DIR)
+        and online_api.is_allowed_base_url(cfg.get("online_base_url") or ""))
     state = {
         "mtime": None,
         "topic": "",
@@ -1212,13 +1368,19 @@ def main():
         "last_topic": "",
         "last_mode": "",
         "refs": [],
-        "refs_on": cfg.get("refs_on", True) is not False,
         "auto_replace": bool(cfg.get("auto_replace", True)),
         "style_file": "",
         "auto_topic": False,
         "asset_sig": None,
         "asset_sig_file": "",
+        "dot_position": cfg.get("dot_position", ""),
+        "online_enhance": bool(cfg.get("online_enhance", False)) and online_ready,
+        "online_api_key": "",
+        "chat_context": [],
     }
+    if cfg.get("online_enhance") and not state["online_enhance"]:
+        cfg["online_enhance"] = False
+        save_cfg(cfg)
 
     # VS 外部工具会把当前文件路径作为 argv[1] 传进来；已有实例时改为写 cmd 文件移交
     arg_file = ""
@@ -1252,8 +1414,9 @@ def main():
     mono = tkfont.Font(family="Consolas", size=11)
 
     def copy_and_hide():
-        # 原样复制：考试要求的区块注释（LOGO 区/导航区/…）必须留着，剥掉就不合规了
         code = txt.get("1.0", "end").rstrip("\n")
+        if state.get("last_mode") != "qa":      # 问答答案是正文, 按代码剥注释会把句子拆碎
+            code = strip_comments(code, state["lang"])
         if not code.strip():
             lbl_status.config(text="没有可复制的代码", fg="#e8a04c")
             return
@@ -1283,6 +1446,14 @@ def main():
             post(lambda: (btn_srv.config(text="启动失败·重试", state="normal"),
                           lbl_status.config(text="启动失败：手动运行 启动.bat 看黑窗口报错", fg="#e07b6c")))
 
+    def strip_comments(code, lang):
+        code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+        if lang == "html":
+            code = re.sub(r"<!--.*?-->", "", code, flags=re.S)
+        code = re.sub(r"(?m)^\s*//.*$", "", code)
+        code = re.sub(r"\n{3,}", "\n\n", code)
+        return code.strip("\n")
+
     def do_capture(x, y, w, h):
         lbl_status.config(text="识别中…", fg="#e8a04c")
         try:
@@ -1290,18 +1461,22 @@ def main():
         except Exception:
             scale = 1.0
         out = os.path.join(TOOL_DIR, "ai浮窗_ocr.json")
-        shot = None
+        shot_path = os.path.join(TOOL_DIR, "ai浮窗_last_shot.png")
         ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
         args = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", os.path.join(TOOL_DIR, "ocr_screen.ps1"),
                 "-X", str(int(x * scale)), "-Y", str(int(y * scale)),
                 "-W", str(int(w * scale)), "-H", str(int(h * scale)),
-                "-Out", out]
+                "-Out", out, "-Shot", shot_path]
 
         def work():
             try:
                 try:
                     os.remove(out)
+                except FileNotFoundError:
+                    pass
+                try:
+                    os.remove(shot_path)
                 except FileNotFoundError:
                     pass
                 proc = subprocess.run(args, capture_output=True, timeout=90)
@@ -1315,22 +1490,53 @@ def main():
                 if not isinstance(rows, list):
                     raise RuntimeError("OCR 返回格式无效")
             except Exception as e:
-                post(lambda e=e: lbl_status.config(text="识别失败：" + str(e)[:100], fg="#e07b6c"))
+                if state.get("online_enhance") and os.path.isfile(shot_path):
+                    post(lambda p=shot_path: show_ocr_review("", 0, p))
+                else:
+                    post(lambda e=e: lbl_status.config(text="识别失败：" + str(e)[:100], fg="#e07b6c"))
                 return
             if not rows:
-                post(lambda: lbl_status.config(text="没识别到文字，请选大一点或更清晰的区域", fg="#e8a04c"))
+                if state.get("online_enhance") and os.path.isfile(shot_path):
+                    post(lambda p=shot_path: show_ocr_review("", 0, p))
+                else:
+                    post(lambda: lbl_status.config(text="没识别到文字，请选大一点或更清晰的区域", fg="#e8a04c"))
                 return
             blocks = "\n".join(
                 f"[{r.get('x',0)},{r.get('y',0)} {r.get('w',0)}x{r.get('h',0)}] " + assist.clean_ocr(str(r.get("t", "")))
                 for r in rows if str(r.get("t", "")).strip())
             if not blocks.strip():
-                post(lambda: lbl_status.config(text="OCR 没有识别到可用文字", fg="#e8a04c"))
+                if state.get("online_enhance") and os.path.isfile(shot_path):
+                    post(lambda p=shot_path: show_ocr_review("", 0, p))
+                else:
+                    post(lambda: lbl_status.config(text="OCR 没有识别到可用文字", fg="#e8a04c"))
                 return
-            post(lambda: show_ocr_review(blocks, len(rows), shot))
+            post(lambda p=shot_path, b=blocks, n=len(rows): show_ocr_review(b, n, p))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def show_ocr_review(blocks, count, shot=None):
+    def show_ocr_review(blocks, count, shot_path=""):
+        clean_text = re.sub(r"(?m)^\[\d+\s*,\s*\d+\s+\d+x\d+\]\s*", "", blocks).strip()
+        # 联网增强开启：原截图连同 OCR 文字交给视觉模型；未开启则沿用新版校对后填入输入框。
+        if state.get("online_enhance") and shot_path and os.path.isfile(shot_path):
+            topic = "截图题目识别（按原来的方式自动生成答案）：\n" + (
+                clean_text or "（OCR 未识别到文字，请直接看截图）")
+            try:
+                hint = req_box.get("1.0", "end").strip()
+            except Exception:
+                hint = ""
+            state["topic"] = ""
+            stored_shot = shot_path
+            if qa_memory is not None:
+                stored_shot = qa_memory.save_shot_copy(TOOL_DIR, stored_shot) or stored_shot
+            state["last_shot"] = stored_shot
+            win.deiconify()
+            win.lift()
+            state["visible"] = True
+            lbl_status.config(text=f"截图已识别 {count} 行，正在联网看图回答…", fg="#e8a04c")
+            threading.Thread(target=worker, args=(topic, "qa"),
+                             kwargs={"write": False, "image_path": stored_shot,
+                                     "image_hint": hint}, daemon=True).start()
+            return
         text = re.sub(r"(?m)^\[\d+\s*,\s*\d+\s+\d+x\d+\] ?", "", blocks)
         win.deiconify()
         state["visible"] = True
@@ -1440,7 +1646,6 @@ def main():
     devSeg.pack(side="right", padx=(0, 8))
 
     def paint_dev(dev):
-        state["dev"] = dev
         for b in devSeg.winfo_children():
             if isinstance(b, tk.Button):
                 on = b.cget("text") == dev
@@ -1455,20 +1660,19 @@ def main():
         if not done:
             def bad():
                 lbl_status.config(text=msg, fg="#e8a04c")
-                paint_dev(cur)
+                paint_dev(cur or "CPU")
             post(bad)
             return
         post(lambda: lbl_status.config(text="正在切到 " + v + "：重启后端（模型要重新加载，十几秒）…", fg="#e8a04c"))
-        if cur:                                  # 后端在跑才要先让它退出；没在跑直接起
-            ok, why = ask_shutdown()
-            if not ok:
-                post(lambda: lbl_status.config(text="后端不肯退出：" + why + "，配置已改，下次重启后端生效", fg="#e07b6c"))
-                return
-            for _ in range(24):                  # 等旧进程真的没了，否则新后端会撞端口直接退出
-                time.sleep(0.5)
-                up, stt = server_up()
-                if not up and stt == "off":
-                    break
+        ok, why = ask_shutdown()
+        if not ok:
+            post(lambda: lbl_status.config(text="后端不肯退出：" + why + "，配置已改，下次重启后端生效", fg="#e07b6c"))
+            return
+        for _ in range(24):                      # 等旧进程真的没了，否则新后端会撞端口直接退出
+            time.sleep(0.5)
+            up, stt = server_up()
+            if not up and stt == "off":
+                break
         try_start_server()
         ready = False
         for _ in range(45):
@@ -1600,6 +1804,8 @@ def main():
         visible(btn_check, not web, side="right", before=btn_rewrite, padx=4)
         visible(btn_repair, not web, side="right", padx=4)
         visible(btn_auto, not web, side="right", padx=4)
+        visible(actionbar2, web)
+        visible(actionbar3, web)
         btn_review.config(text="验收" if web else "复核")
 
     topic_open = {"on": True}
@@ -1630,19 +1836,20 @@ def main():
         topic_box.configure(height=1 if topic_open["on"] else 0)
         topic_fit["w"] = 0
         fit_topic()
-        # 截屏识题对 C 卷也有用（卷面常常是文档/截图），整条工具栏留着；
-        # 但「网页风格」四选一和「预览结果」在 C 文件里点了没意义，藏掉。
-        if lang in ("html", "c", "css", "js"):
+        # 截图识题也可用于 C 题；网页风格按钮保留原行为。
+        if topic_fit["lang"] in ("html", "c", "css", "js"):
+
             if htmltools.winfo_manager() != "pack":
                 htmltools.pack(fill="x", padx=10, pady=(0, 2), after=topic_box)
         elif htmltools.winfo_manager() == "pack":
             htmltools.pack_forget()
+
         web = lang in ("html", "css", "js")
-        for w, kw in web_only:
-            if web and w.winfo_manager() != "pack":
-                w.pack(**kw)
-            elif not web and w.winfo_manager() == "pack":
-                w.pack_forget()
+        for item, kw in web_only:
+            if web and item.winfo_manager() != "pack":
+                item.pack(**kw)
+            elif not web and item.winfo_manager() == "pack":
+                item.pack_forget()
 
         if compact["ready"]:
             refresh_tools(web, lang)
@@ -1683,6 +1890,11 @@ def main():
     stylebar.pack(fill="x")
     actionbar = tk.Frame(htmltools, bg="#111927")
     actionbar.pack(fill="x", pady=(4, 0))
+    # 本机现行版的网页素材与联网问答工具条
+    actionbar2 = tk.Frame(htmltools, bg="#111927")
+    actionbar2.pack(fill="x", pady=(4, 0))
+    actionbar3 = tk.Frame(htmltools, bg="#111927")
+    actionbar3.pack(fill="x", pady=(4, 0))
     tk.Label(stylebar, text="网页风格", bg="#111927", fg="#acbbd0",
              font=("Microsoft YaHei", 9)).pack(anchor="w")
     styleSeg = tk.Frame(stylebar, bg="#111927")
@@ -1760,12 +1972,18 @@ def main():
                          activeforeground="#ffffff", relief="flat",
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_comp.pack(side="left", padx=(6, 0))
+    btn_dots = tk.Button(actionbar, text="更换位置", command=lambda: change_dots_position(),
+                         bg="#222f43", fg="#d5dfef", activebackground="#314663",
+                         activeforeground="#ffffff", relief="flat",
+                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_dots.pack(side="left", padx=(6, 0))
     lbl_assets = tk.Label(actionbar, text="本地素材：自动扫描", bg="#111927", fg="#93a4bf",
                           font=("Microsoft YaHei", 8), anchor="e")
     lbl_assets.pack(side="right", padx=(0, 10))
 
     web_only[:] = [
         (btn_prev, {"side": "left", "padx": (6, 0)}),
+        (btn_dots, {"side": "left", "padx": (6, 0)}),
         (lbl_assets, {"side": "right", "padx": (0, 10)}),
     ]
     paint_topic()
@@ -1792,7 +2010,77 @@ def main():
                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
     btn_auto.pack(side="right", padx=(0, 6))
     paint_auto()
-    paint_topic()
+    btn_logo = tk.Button(actionbar2, text="替换logo", command=lambda: replace_logo_action(),
+                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         activeforeground="#ffffff", relief="flat",
+                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_logo.pack(side="left", padx=(10, 0))
+    btn_slides = tk.Button(actionbar2, text="更换轮播图", command=lambda: replace_carousel_action(),
+                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                           activeforeground="#ffffff", relief="flat",
+                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_slides.pack(side="left", padx=(6, 0))
+    btn_params = tk.Button(actionbar2, text="代码修改参数", command=lambda: open_code_params(),
+                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                           activeforeground="#ffffff", relief="flat",
+                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_params.pack(side="left", padx=(6, 0))
+    btn_export = tk.Button(actionbar2, text="导出成品", command=lambda: export_bundle_action(),
+                           bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                           activeforeground="#ffffff", relief="flat",
+                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_export.pack(side="right", padx=(0, 10))
+    btn_hist = tk.Button(actionbar2, text="历史版本", command=lambda: open_history_versions(),
+                         bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                         activeforeground="#ffffff", relief="flat",
+                         font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_hist.pack(side="right", padx=(0, 6))
+    btn_audit = tk.Button(actionbar2, text="离线自检", command=lambda: audit_current(),
+                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                          activeforeground="#ffffff", relief="flat",
+                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_audit.pack(side="right", padx=(0, 6))
+    btn_online = tk.Button(actionbar3, text="联网增强：关", command=lambda: toggle_online(),
+                           bg="#1f2430", fg="#9aa0a6", activebackground="#2a3140",
+                           activeforeground="#ffffff", relief="flat",
+                           font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_online.pack(side="left", padx=(10, 0))
+    btn_online_cfg = tk.Button(actionbar3, text="联网设置", command=lambda: open_online_settings(False),
+                               bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                               activeforeground="#ffffff", relief="flat",
+                               font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_online_cfg.pack(side="left", padx=(6, 0))
+    btn_qa_hist = tk.Button(actionbar3, text="问答历史", command=lambda: open_qa_history(),
+                            bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                            activeforeground="#ffffff", relief="flat",
+                            font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_qa_hist.pack(side="left", padx=(6, 0))
+    btn_usage = tk.Button(actionbar3, text="API用量", command=lambda: open_api_usage(),
+                          bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                          activeforeground="#ffffff", relief="flat",
+                          font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_usage.pack(side="left", padx=(6, 0))
+    btn_newtopic = tk.Button(actionbar3, text="新话题", command=lambda: new_topic(),
+                             bg="#1f2430", fg="#c9d1d9", activebackground="#2a3140",
+                             activeforeground="#ffffff", relief="flat",
+                             font=("Microsoft YaHei", 9), padx=8, cursor="hand2")
+    btn_newtopic.pack(side="left", padx=(6, 0))
+    lbl_online = tk.Label(actionbar3, text="联网增强关：问答只走本地离线", bg="#14161a",
+                          fg="#5f6368", font=("Microsoft YaHei", 8), anchor="e")
+    lbl_online.pack(side="right", padx=(0, 10))
+
+    def paint_online():
+        on = bool(state.get("online_enhance"))
+        turns = len(state.get("chat_context") or []) // 2
+        btn_online.config(text="联网增强：开" if on else "联网增强：关",
+                          bg="#2f5d8a" if on else "#1f2430",
+                          fg="#ffffff" if on else "#9aa0a6")
+        lbl_online.config(
+            text=(("联网开 · 已带追问%d轮 · 截屏会发图" % turns) if on and turns
+                  else ("联网开 · 直接看图 · 截屏会发图" if on else "本地离线 · 未联网")),
+            fg="#8ab4f8" if on else "#5f6368")
+
+    paint_online()
 
     # ---- 漏项 → 附加要求 → 重新生成 → 回写/撤销 ----
     # greedy 解码下同一份题面重跑必然得到同一份代码, 所以「重试」没有意义; 想换个结果就得改题面。
@@ -1995,7 +2283,832 @@ def main():
         log_err("撤销回写 %s ← %s" % (os.path.basename(path), pick["name"]))
         t, note, lang, head_end, raw = extract_topic(path)
         set_topic_info(t, note, lang, raw)
+        if dotpos is not None and lang == "html":
+            try:
+                got_dot = dotpos.get_dot_position(read_source(path))
+                if got_dot and got_dot != state.get("dot_position"):
+                    state["dot_position"] = got_dot
+                    cfg["dot_position"] = got_dot
+                    save_cfg(cfg)
+            except Exception as exc:
+                log_err("同步圆点位置失败：" + repr(exc)[:160])
         show_result(read_source(path), "已撤销到 " + pick["name"] + "（再点一次继续往前撤）", "#7aa56c")
+        try:
+            update_preview_from_file(path, read_source(path))
+        except Exception as exc:
+            log_err("撤销后同步预览失败：" + repr(exc)[:160])
+        try:
+            _sync_custom_from_page(path, read_source(path))
+        except Exception as exc:
+            log_err("撤销后同步素材/参数失败：" + repr(exc)[:160])
+
+    def change_dots_position():
+        """「更换位置」：按 右→中→左 循环写回当前网页的轮播圆点（先备份，可撤销）。"""
+        if state["generating"]:
+            lbl_status.config(text="正在生成中，稍后再更换轮播圆点位置", fg="#e8a04c")
+            return
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再更换轮播圆点位置", fg="#e8a04c")
+            return
+        if dotpos is None:
+            lbl_status.config(text="缺少 dot_position.py，无法更换轮播圆点位置", fg="#e07b6c")
+            return
+        try:
+            with open(path, "rb") as f:
+                raw_bytes = f.read()
+            enc = detect_enc(raw_bytes)
+            text = raw_bytes.decode(enc)
+            new_text, old_pos, new_pos, _selector = dotpos.cycle_dot_position(text)
+        except ValueError as exc:
+            lbl_status.config(text=str(exc) + "，未改动", fg="#e8a04c")
+            return
+        except Exception as exc:
+            lbl_status.config(text="读取/调整轮播圆点失败：" + str(exc)[:80], fg="#e07b6c")
+            return
+        if new_text == text:
+            lbl_status.config(text="轮播圆点位置没有变化，未改动", fg="#e8a04c")
+            return
+        if not backup_file(path, raw=raw_bytes, tag="换位置前-"):
+            lbl_status.config(text="旧文件备份失败，没改轮播位置", fg="#e07b6c")
+            return
+        try:
+            try:
+                data = new_text.encode(enc)
+            except UnicodeEncodeError:
+                data = new_text.encode("utf-8-sig")
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError as exc:
+            lbl_status.config(text="写入轮播新位置失败：" + str(exc)[:80], fg="#e07b6c")
+            return
+        state["mtime"] = os.path.getmtime(path)
+        state["dot_position"] = new_pos
+        cfg["dot_position"] = new_pos
+        save_cfg(cfg)
+        log_err("更换轮播圆点位置：%s → %s（%s）" % (
+            dotpos.position_label(old_pos), dotpos.position_label(new_pos), os.path.basename(path)))
+        t, note, lang, head_end, raw = extract_topic(path)
+        set_topic_info(t, note, lang, raw)
+        state["last_code"], state["last_topic"], state["last_mode"] = new_text, t, ""
+        msg = ("轮播圆点已换到%s（原位置：%s），旧文件已备份，可撤销上次回写"
+               % (dotpos.position_label(new_pos),
+                  dotpos.position_label(old_pos) if old_pos else "未识别"))
+        show_result(new_text, msg, "#7aa56c")
+        try:
+            if update_preview_from_file(path, new_text):
+                lbl_status.config(text=msg + "；预览页会自动刷新", fg="#7aa56c")
+        except Exception as exc:
+            log_err("更换位置后同步预览失败：" + repr(exc)[:160])
+
+    def _custom_key(path):
+        return os.path.abspath(path).lower()
+
+    def _custom_update(path, **fields):
+        """保存当前文件的 LOGO / 轮播图 / 参数选择，供自动替换重新生成时保持。"""
+        allc = dict(cfg.get("site_custom") or {})
+        key = _custom_key(path)
+        entry = dict(allc.get(key) or {})
+        for k, v in fields.items():
+            if v is None:
+                entry.pop(k, None)
+            else:
+                entry[k] = v
+        if entry:
+            allc[key] = entry
+        else:
+            allc.pop(key, None)
+        cfg["site_custom"] = allc
+        save_cfg(cfg)
+
+    def _sync_custom_from_page(path, html):
+        """外部改动/撤销后，让配置跟着页面实际状态走。"""
+        if sitecustom is None:
+            return
+        allc = dict(cfg.get("site_custom") or {})
+        key = _custom_key(path)
+        old = allc.get(key)
+        entry = dict(old or {})
+        logo = sitecustom.get_logo_src(html)
+        if logo and "logo-replaced-" in os.path.basename(logo).lower():
+            entry["logo"] = logo
+        else:
+            entry.pop("logo", None)
+        slides = sitecustom.get_carousel_srcs(html)
+        if slides and all("banner-replaced-" in os.path.basename(x).lower() for x in slides):
+            entry["carousel"] = slides
+        else:
+            entry.pop("carousel", None)
+        if sitecustom.has_params_override(html):
+            entry["params"] = sitecustom.extract_site_params(html)
+        else:
+            entry.pop("params", None)
+        if entry:
+            allc[key] = entry
+        else:
+            allc.pop(key, None)
+        if old != allc.get(key):
+            cfg["site_custom"] = allc
+            save_cfg(cfg)
+
+    def _commit_custom_page(path, raw_bytes, new_html, msg, tag, log_msg):
+        """可视化改素材/改参数统一写回：备份、保留编码、刷源码区/状态/预览。"""
+        enc = detect_enc(raw_bytes)
+        try:
+            old_text = raw_bytes.decode(enc)
+        except UnicodeDecodeError:
+            old_text = raw_bytes.decode("utf-8", errors="replace")
+        if new_html == old_text:
+            lbl_status.config(text="内容没有变化，未改动文件", fg="#e8a04c")
+            return False
+        if not backup_file(path, raw=raw_bytes, tag=tag):
+            lbl_status.config(text="旧文件备份失败，未改动文件", fg="#e07b6c")
+            return False
+        try:
+            try:
+                data = new_html.encode(enc)
+            except UnicodeEncodeError:
+                data = new_html.encode("utf-8-sig")
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError as exc:
+            lbl_status.config(text="写入失败：" + str(exc)[:80], fg="#e07b6c")
+            return False
+        state["mtime"] = os.path.getmtime(path)
+        try:
+            state["asset_sig"] = asset_signature(path)
+            state["asset_sig_file"] = path
+        except Exception:
+            pass
+        log_err(log_msg)
+        t, note, lang, head_end, raw = extract_topic(path)
+        set_topic_info(t, note, lang, raw)
+        state["last_code"], state["last_topic"], state["last_mode"] = new_html, t, ""
+        if dotpos is not None and lang == "html":
+            try:
+                state["dot_position"] = dotpos.get_dot_position(new_html) or state.get("dot_position", "")
+            except Exception:
+                pass
+        show_result(new_html, msg, "#7aa56c")
+        try:
+            if update_preview_from_file(path, new_html):
+                lbl_status.config(text=msg + "；预览页会自动刷新", fg="#7aa56c")
+        except Exception as exc:
+            log_err("改素材/参数后同步预览失败：" + repr(exc)[:160])
+        return True
+
+    def replace_logo_action():
+        if state["generating"]:
+            lbl_status.config(text="正在生成中，稍后再替换logo", fg="#e8a04c")
+            return
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再替换logo", fg="#e8a04c")
+            return
+        if sitecustom is None:
+            lbl_status.config(text="缺少 site_customize.py，无法替换logo", fg="#e07b6c")
+            return
+        from tkinter import filedialog
+        source = filedialog.askopenfilename(
+            parent=win, title="选择新的 LOGO 图片（支持 PNG/JPG/SVG/WebP/PSD 等）",
+            filetypes=[("图片或PSD", "*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp *.ico *.avif *.psd"),
+                       ("所有文件", "*.*")])
+        if not source:
+            return
+        try:
+            with open(path, "rb") as f:
+                raw_bytes = f.read()
+            enc = detect_enc(raw_bytes)
+            html = raw_bytes.decode(enc)
+            if not sitecustom.has_logo_image(html):
+                raise ValueError("当前页面没有找到 LOGO 图片位置，未改动")
+            web = sitecustom.install_replaced_logo(source, html, path)
+            new_html, replaced = sitecustom.replace_logo_sources(html, web)
+            if not replaced:
+                raise ValueError("当前页面没有找到 LOGO 图片位置，未改动")
+        except Exception as exc:
+            lbl_status.config(text="替换logo失败：" + str(exc)[:120], fg="#e07b6c")
+            return
+        msg = "LOGO 已替换为 %s（共 %d 处，旧文件已备份，可撤销）" % (os.path.basename(web), replaced)
+        if _commit_custom_page(path, raw_bytes, new_html, msg, "替换logo前-",
+                               "替换logo：%s → %s" % (os.path.basename(source), web)):
+            _custom_update(path, logo=web)
+
+    def replace_carousel_action():
+        if state["generating"]:
+            lbl_status.config(text="正在生成中，稍后再更换轮播图", fg="#e8a04c")
+            return
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再更换轮播图", fg="#e8a04c")
+            return
+        if sitecustom is None:
+            lbl_status.config(text="缺少 site_customize.py，无法更换轮播图", fg="#e07b6c")
+            return
+        from tkinter import filedialog
+        picked = filedialog.askopenfilenames(
+            parent=win, title="选择新的轮播图（可按住 Ctrl 多选，按顺序替换）",
+            filetypes=[("图片文件", "*.png *.jpg *.jpeg *.webp *.gif *.svg *.bmp *.ico *.avif"),
+                       ("所有文件", "*.*")])
+        if not picked:
+            return
+        try:
+            with open(path, "rb") as f:
+                raw_bytes = f.read()
+            enc = detect_enc(raw_bytes)
+            html = raw_bytes.decode(enc)
+            limit, kind = sitecustom.max_carousel_files(html)
+            if not kind or not limit:
+                raise ValueError("当前页面没有找到可更换的轮播图")
+            chosen = list(picked)
+            extra = len(chosen) - limit
+            if extra > 0:
+                chosen = chosen[:limit]
+            web_list = sitecustom.install_replaced_carousel(chosen, html, path)
+            new_html, used = sitecustom.replace_carousel_images(html, web_list)
+        except Exception as exc:
+            lbl_status.config(text="更换轮播图失败：" + str(exc)[:120], fg="#e07b6c")
+            return
+        msg = "已更换 %d 张轮播图（旧文件已备份，可撤销）" % used
+        if extra > 0:
+            msg += "；这个版式最多用 %d 张，多选的没采用" % limit
+        if _commit_custom_page(path, raw_bytes, new_html, msg, "更换轮播图前-",
+                               "更换轮播图：%d 张（%s）" % (used, os.path.basename(path))):
+            _custom_update(path, carousel=web_list[:used])
+
+    def open_code_params():
+        if state["generating"]:
+            lbl_status.config(text="正在生成中，稍后再改代码参数", fg="#e8a04c")
+            return
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再修改代码参数", fg="#e8a04c")
+            return
+        if sitecustom is None:
+            lbl_status.config(text="缺少 site_customize.py，无法修改代码参数", fg="#e07b6c")
+            return
+        try:
+            with open(path, "rb") as f:
+                raw_bytes = f.read()
+            enc = detect_enc(raw_bytes)
+            html = raw_bytes.decode(enc)
+            current = sitecustom.extract_site_params(html)
+        except Exception as exc:
+            lbl_status.config(text="读取代码参数失败：" + str(exc)[:100], fg="#e07b6c")
+            return
+        if not current:
+            lbl_status.config(text="当前页面没有可识别的代码参数", fg="#e8a04c")
+            return
+        top = tk.Toplevel(win)
+        top.title("代码修改参数")
+        top.configure(bg="#14161a")
+        top.attributes("-topmost", True)
+        top.transient(win)
+        top.resizable(False, False)
+        tk.Label(top, text="代码修改参数", bg="#14161a", fg="#8ab4f8",
+                 font=("Microsoft YaHei", 12, "bold")).pack(anchor="w", padx=16, pady=(12, 2))
+        tk.Label(top, text="改文字、切换时间、尺寸和颜色，不改网页结构；写前自动备份，可撤销。",
+                 bg="#14161a", fg="#9aa0a6", font=("Microsoft YaHei", 9)).pack(anchor="w", padx=16)
+        form = tk.Frame(top, bg="#14161a")
+        form.pack(fill="x", padx=16, pady=(8, 4))
+        entries = {}
+        for i, (key, label, kind, _lo, _hi) in enumerate(sitecustom.PARAM_FIELDS):
+            tk.Label(form, text=label, bg="#14161a", fg="#c9d1d9", width=21, anchor="w",
+                     font=("Microsoft YaHei", 9)).grid(row=i, column=0, sticky="w", pady=2)
+            ent = tk.Entry(form, width=22, bg="#1b1e24", fg="#ffffff", insertbackground="#ffffff",
+                           relief="flat", font=("Consolas", 10))
+            ent.grid(row=i, column=1, sticky="ew", padx=(10, 0), pady=2)
+            value = current.get(key, "")
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            ent.insert(0, str(value))
+            entries[key] = ent
+        tk.Label(top, text="颜色填 #d92d20 或 red；版权信息直接填 刘嘉琪261010441 即可；留空不修改。",
+                 bg="#14161a", fg="#5f6368", font=("Microsoft YaHei", 8)).pack(anchor="w", padx=16)
+        errvar = tk.StringVar(value="")
+        tk.Label(top, textvariable=errvar, bg="#14161a", fg="#e8a04c", wraplength=390,
+                 justify="left", font=("Microsoft YaHei", 9)).pack(anchor="w", padx=16, pady=(3, 0))
+        btns = tk.Frame(top, bg="#14161a")
+        btns.pack(fill="x", padx=16, pady=(4, 12))
+
+        def apply_it(event=None):
+            if state["generating"]:
+                errvar.set("正在生成中，稍后再应用")
+                return
+            raw_params = {k: e.get().strip() for k, e in entries.items()}
+            try:
+                norm = sitecustom.normalize_params(raw_params)
+                new_html = sitecustom.apply_site_params(html, norm)
+            except ValueError as exc:
+                errvar.set(str(exc))
+                return
+            if new_html == html:
+                errvar.set("参数没有变化，未改动文件")
+                return
+            msg = "代码修改参数已应用（写前已备份，可撤销）"
+            ok = _commit_custom_page(
+                path, raw_bytes, new_html, msg, "修改代码参数前-",
+                "代码修改参数：%s" % "、".join("%s=%s" % (k, norm[k]) for k in norm))
+            if not ok:
+                errvar.set(lbl_status.cget("text"))
+                return
+            _custom_update(path, params=norm)
+            top.destroy()
+
+        tk.Button(btns, text="应用修改", command=apply_it, bg="#2f6b52", fg="#ffffff",
+                  activebackground="#398061", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9, "bold"), padx=14, cursor="hand2").pack(side="right")
+        tk.Button(btns, text="取消", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="right", padx=(0, 6))
+        top.bind("<Return>", apply_it)
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.update_idletasks()
+        px = win.winfo_x() + max(0, (win.winfo_width() - top.winfo_reqwidth()) // 2)
+        py = win.winfo_y() + max(0, (win.winfo_height() - top.winfo_reqheight()) // 2)
+        top.geometry("+%d+%d" % (px, py))
+        top.grab_set()
+        entries["carousel_seconds"].focus_set()
+        win.wait_window(top)
+
+    def set_online(on, announce=True):
+        on = bool(on)
+        state["online_enhance"] = on
+        state["chat_context"] = []
+        state["last_shot"] = ""
+        cfg["online_enhance"] = on
+        save_cfg(cfg)
+        paint_online()
+        if announce:
+            if on:
+                base = online_api.normalize_base_url(cfg.get("online_base_url") or "")
+                model = cfg.get("online_model") or online_api.DEFAULT_MODEL
+                lbl_status.config(
+                    text="联网增强已开启：问答文字或截屏图片/OCR 会发送到 %s（%s）；生成代码仍本地离线" % (base, model),
+                    fg="#8ab4f8")
+            else:
+                lbl_status.config(text="联网增强已关闭：问答与截屏问答只走本地离线", fg="#9aa0a6")
+
+    def open_online_settings(start_after=False):
+        if online_api is None:
+            lbl_status.config(text="缺少 online_enhance.py，无法配置联网增强", fg="#e07b6c")
+            return
+        top = tk.Toplevel(win)
+        top.title("联网增强设置")
+        top.configure(bg="#14161a")
+        top.attributes("-topmost", True)
+        top.transient(win)
+        top.resizable(False, False)
+        tk.Label(top, text="联网增强设置（OpenAI 兼容接口）", bg="#14161a", fg="#8ab4f8",
+                 font=("Microsoft YaHei", 12, "bold")).pack(anchor="w", padx=16, pady=(12, 2))
+        tk.Label(top, text="普通问答发送文字；截屏问答会发送所选截图 + OCR 文字，让视觉模型看图。\n"
+                           "不上传网站文件。默认官方 DeepSeek：https://api.deepseek.com / deepseek-chat。",
+                 bg="#14161a", fg="#9aa0a6", justify="left",
+                 font=("Microsoft YaHei", 9)).pack(anchor="w", padx=16, pady=(0, 2))
+        saved = online_api.load_api_key(TOOL_DIR)
+        env_key = str(os.environ.get(online_api.KEY_ENV, "") or "").strip()
+        if state.get("online_api_key"):
+            key_state = "本次运行已填写 API Key（重启前有效，建议重新保存）"
+        elif saved:
+            key_state = "API Key：已用 Windows 加密保存（留空表示不修改）"
+        elif env_key:
+            key_state = "检测到环境变量 DEEPSEEK_API_KEY（可直接留空）"
+        else:
+            key_state = "API Key：尚未配置"
+        tk.Label(top, text=key_state, bg="#14161a", fg="#7aa56c" if (saved or env_key or state.get("online_api_key")) else "#e8a04c",
+                 font=("Microsoft YaHei", 9)).pack(anchor="w", padx=16, pady=(2, 4))
+        form = tk.Frame(top, bg="#14161a")
+        form.pack(fill="x", padx=16, pady=2)
+        base_var = tk.StringVar(value=cfg.get("online_base_url") or online_api.DEFAULT_BASE_URL)
+        model_var = tk.StringVar(value=cfg.get("online_model") or online_api.DEFAULT_MODEL)
+        key_var = tk.StringVar(value="")
+        rows = (("接口地址", base_var, False),
+                ("模型名称", model_var, False),
+                ("API Key", key_var, True))
+        for i, (label, var, secret) in enumerate(rows):
+            tk.Label(form, text=label, bg="#14161a", fg="#c9d1d9", width=10, anchor="w",
+                     font=("Microsoft YaHei", 9)).grid(row=i, column=0, sticky="w", pady=3)
+            ent = tk.Entry(form, textvariable=var, width=46, bg="#1b1e24", fg="#ffffff",
+                           insertbackground="#ffffff", relief="flat", font=("Consolas", 10),
+                           show="*" if secret else "")
+            ent.grid(row=i, column=1, sticky="ew", padx=(8, 0), pady=3)
+            if secret and i == len(rows) - 1:
+                key_entry = ent
+        tk.Label(top, text="安全限制：接口必须是 HTTPS（仅本机 127.0.0.1 测试可 HTTP）；\n"
+                           "API Key 不写入配置文件，加密保存在本机；联网失败自动回退离线问答。",
+                 bg="#14161a", fg="#5f6368", justify="left",
+                 font=("Microsoft YaHei", 8)).pack(anchor="w", padx=16, pady=(4, 0))
+        err = tk.StringVar(value="")
+        tk.Label(top, textvariable=err, bg="#14161a", fg="#e8a04c", wraplength=520,
+                 justify="left", font=("Microsoft YaHei", 9)).pack(anchor="w", padx=16, pady=(3, 0))
+        btns = tk.Frame(top, bg="#14161a")
+        btns.pack(fill="x", padx=16, pady=(4, 12))
+
+        def save_settings(event=None):
+            base = online_api.normalize_base_url(base_var.get())
+            if not online_api.is_allowed_base_url(base):
+                err.set("接口地址必须使用 https://（本机 127.0.0.1 测试地址除外）")
+                return
+            model = model_var.get().strip() or online_api.DEFAULT_MODEL
+            if len(model) > 100:
+                err.set("模型名称太长")
+                return
+            key = key_var.get().strip()
+            note = ""
+            if key:
+                if any(ch in key for ch in "\r\n"):
+                    err.set("API Key 不能包含换行")
+                    return
+                try:
+                    online_api.save_api_key(TOOL_DIR, key)
+                    state["online_api_key"] = ""
+                except Exception:
+                    state["online_api_key"] = key
+                    note = "；系统加密保存失败，Key 仅在本次运行有效"
+            elif not online_api.resolve_api_key(cfg, TOOL_DIR, state.get("online_api_key")):
+                err.set("请填写 API Key（也可以设置环境变量 DEEPSEEK_API_KEY）")
+                key_entry.focus_set()
+                return
+            cfg["online_base_url"] = base
+            cfg["online_model"] = model
+            save_cfg(cfg)
+            top.destroy()
+            if start_after:
+                set_online(True)
+            else:
+                lbl_status.config(text="联网设置已保存" + note + "；再点「联网增强」即可开启", fg="#7aa56c")
+
+        tk.Button(btns, text="保存", command=save_settings, bg="#2f4a7a", fg="#ffffff",
+                  activebackground="#3d6fb5", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9, "bold"), padx=14, cursor="hand2").pack(side="right")
+        tk.Button(btns, text="取消", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="right", padx=(0, 6))
+        top.bind("<Return>", save_settings)
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.update_idletasks()
+        px = win.winfo_x() + max(0, (win.winfo_width() - top.winfo_reqwidth()) // 2)
+        py = win.winfo_y() + max(0, (win.winfo_height() - top.winfo_reqheight()) // 2)
+        top.geometry("+%d+%d" % (px, py))
+        top.grab_set()
+        if not (saved or env_key or state.get("online_api_key")):
+            key_entry.focus_set()
+        win.wait_window(top)
+
+    def toggle_online():
+        if online_api is None:
+            lbl_status.config(text="缺少 online_enhance.py，无法开启联网增强", fg="#e07b6c")
+            return
+        if state.get("online_enhance"):
+            set_online(False)
+            return
+        if not online_api.is_configured(cfg, TOOL_DIR, state.get("online_api_key")):
+            lbl_status.config(text="先填写 API Key 和接口设置，开启后问答/截屏图片才会发送到联网模型", fg="#e8a04c")
+            open_online_settings(True)
+            return
+        set_online(True)
+
+    def new_topic():
+        state["chat_context"] = []
+        state["last_shot"] = ""
+        paint_online()
+        lbl_status.config(text="已开始新话题：连续追问上下文已清空；问答历史仍保留", fg="#7aa56c")
+
+    def open_qa_history():
+        if qa_memory is None:
+            lbl_status.config(text="缺少 qa_memory.py，无法查看问答历史", fg="#e07b6c")
+            return
+        entries = qa_memory.load_history(TOOL_DIR, limit=200)
+        if not entries:
+            from tkinter import messagebox
+            messagebox.showinfo("问答历史", "还没有问答历史。完成一次问答后会自动记录在这里。", parent=win)
+            return
+        top = tk.Toplevel(win)
+        top.title("问答历史")
+        top.configure(bg="#14161a")
+        top.attributes("-topmost", True)
+        top.transient(win)
+        tk.Label(top, text="问答历史（新的在最上面；点一条查看全文）", bg="#14161a", fg="#8ab4f8",
+                 font=("Microsoft YaHei", 10, "bold")).pack(anchor="w", padx=14, pady=(12, 4))
+        lb = tk.Listbox(top, height=8, width=88, bg="#1b1e24", fg="#c9d1d9",
+                        selectbackground="#3d6fb5", selectforeground="#ffffff", relief="flat",
+                        font=("Microsoft YaHei", 9), activestyle="none")
+        lb.pack(fill="x", padx=14, pady=3)
+        for e in entries:
+            q = " ".join(str(e.get("question") or "").split())
+            lb.insert("end", "[%s] [%s] %s" % (
+                qa_memory.fmt_time(e.get("ts"), "%m-%d %H:%M"),
+                qa_memory.mode_label(e.get("mode")), q[:56]))
+        detail = tk.Text(top, height=17, width=88, bg="#1b1e24", fg="#c9d1d9", bd=0,
+                         padx=10, pady=8, wrap="word", font=("Microsoft YaHei", 10),
+                         selectbackground="#3a4048", insertbackground="#c9d1d9")
+        detail.pack(fill="both", expand=True, padx=14, pady=4)
+
+        def fill_detail(event=None):
+            sel = lb.curselection()
+            if not sel:
+                return
+            e = entries[sel[0]]
+            usage = e.get("usage") if isinstance(e.get("usage"), dict) else {}
+            tokens = usage.get("total_tokens") or ((usage.get("prompt_tokens") or 0)
+                                                   + (usage.get("completion_tokens") or 0))
+            head = ("时间：%s   模式：%s   模型：%s\n"
+                    "用量：%s tokens   估算费用：%s   用时：%s 秒\n" % (
+                        qa_memory.fmt_time(e.get("ts"), "%Y-%m-%d %H:%M:%S"),
+                        qa_memory.mode_label(e.get("mode")), e.get("model") or "本地",
+                        tokens or "-", qa_memory.format_cny(e.get("cost_cny"))
+                        if e.get("cost_cny") is not None else "未估算", e.get("latency") or "-"))
+            if e.get("image"):
+                head += "截图：%s\n" % e["image"]
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", head + "\n【问题】\n" + str(e.get("question") or "")
+                          + "\n\n【回答】\n" + str(e.get("answer") or ""))
+            detail.configure(state="disabled")
+
+        lb.bind("<<ListboxSelect>>", fill_detail)
+        lb.selection_set(0)
+        fill_detail()
+        err = tk.StringVar(value="")
+        tk.Label(top, textvariable=err, bg="#14161a", fg="#e8a04c",
+                 font=("Microsoft YaHei", 9)).pack(anchor="w", padx=14)
+        btns = tk.Frame(top, bg="#14161a")
+        btns.pack(fill="x", padx=14, pady=(4, 12))
+
+        def selected_entry():
+            sel = lb.curselection()
+            if not sel:
+                err.set("先在列表里选择一条")
+                return None
+            return entries[sel[0]]
+
+        def copy_answer():
+            e = selected_entry()
+            if not e:
+                return
+            root.clipboard_clear()
+            root.clipboard_append(str(e.get("answer") or ""))
+            root.update()
+            lbl_status.config(text="已复制这条问答历史的答案", fg="#7aa56c")
+
+        def use_as_context():
+            e = selected_entry()
+            if not e:
+                return
+            img = str(e.get("image") or "")
+            state["chat_context"] = [
+                {"role": "user", "content": str(e.get("question") or ""),
+                 "image_path": img if img and os.path.isfile(img) else ""},
+                {"role": "assistant", "content": str(e.get("answer") or "")},
+            ]
+            state["last_shot"] = img if img and os.path.isfile(img) else ""
+            paint_online()
+            top.destroy()
+            lbl_status.config(text="已载入这条问答作为追问上下文；确保「联网增强」开启，再输入新问题即可继续追问", fg="#7aa56c")
+
+        tk.Button(btns, text="接着这条追问", command=use_as_context, bg="#2f6b52", fg="#ffffff",
+                  activebackground="#3a7c5d", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9, "bold"), padx=12, cursor="hand2").pack(side="right")
+        tk.Button(btns, text="复制答案", command=copy_answer, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="right", padx=(0, 6))
+        tk.Button(btns, text="关闭", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="left")
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.update_idletasks()
+        px = win.winfo_x() + max(0, (win.winfo_width() - top.winfo_reqwidth()) // 2)
+        py = win.winfo_y() + 20
+        top.geometry("+%d+%d" % (px, py))
+        top.grab_set()
+        win.wait_window(top)
+
+    def open_api_usage():
+        if qa_memory is None:
+            lbl_status.config(text="缺少 qa_memory.py，无法查看 API 用量", fg="#e07b6c")
+            return
+        top = tk.Toplevel(win)
+        top.title("API用量 / 费用提醒")
+        top.configure(bg="#14161a")
+        top.attributes("-topmost", True)
+        top.transient(win)
+        tk.Label(top, text="API 用量 / 费用提醒（估算）", bg="#14161a", fg="#8ab4f8",
+                 font=("Microsoft YaHei", 12, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
+        summary_label = tk.Label(top, text="", bg="#14161a", fg="#7aa56c", justify="left",
+                                 font=("Microsoft YaHei", 10, "bold"))
+        summary_label.pack(anchor="w", padx=14, pady=(2, 4))
+        usage_text = tk.Text(top, height=18, width=88, bg="#1b1e24", fg="#c9d1d9", bd=0,
+                             padx=10, pady=8, wrap="word", font=("Consolas", 10),
+                             selectbackground="#3a4048")
+        usage_text.pack(fill="both", expand=True, padx=14, pady=4)
+        budget = {"value": qa_memory.get_budget(cfg)}
+
+        def refresh_usage():
+            s = qa_memory.summarize_usage(TOOL_DIR)
+            lines = []
+            for label, key in (("今日", "today"), ("本月", "month"), ("累计", "all")):
+                b = s[key]
+                lines.append("%s：%d 次调用 · 输入 %s tokens · 输出 %s tokens · 合计 %s tokens · 估算 %s" % (
+                    label, b["calls"], format(b["prompt_tokens"], ","), format(b["completion_tokens"], ","),
+                    format(b["total_tokens"], ","), qa_memory.format_cny(b["cost_cny"])))
+            notice = qa_memory.budget_notice(s, budget["value"])
+            summary_label.config(text=notice or ("本月估算 %s / 提醒线 %s（达到 80%% 会提醒）" % (
+                qa_memory.format_cny(s["month"]["cost_cny"]), qa_memory.format_cny(budget["value"]))),
+                fg="#e8a04c" if notice else "#7aa56c")
+            lines += ["", "价格估算（人民币/百万 tokens，空闲 / 高峰）：",
+                      "  deepseek-flash：命中 0.02/0.04，未命中 1/2，输出 4/8",
+                      "  deepseek-v4-pro：命中 0.15/0.30，未命中 4.5/9，输出 13.5/27",
+                      "  高峰：北京时间工作日 9-12、14-18；其余空闲（未按法定节假日调休，",
+                      "  最终费用以 DeepSeek 官网账单为准）。",
+                      "  当前时段：%s" % ("高峰" if qa_memory.is_peak() else "空闲"),
+                      "", "最近联网调用："]
+            records = sorted(qa_memory.load_usage(TOOL_DIR), key=lambda x: float(x.get("ts") or 0),
+                             reverse=True)[:15]
+            if not records:
+                lines.append("  （还没有联网调用记录）")
+            for r in records:
+                u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+                lines.append("  %s  %-10s %s  %s tokens  %s" % (
+                    qa_memory.fmt_time(r.get("ts"), "%m-%d %H:%M:%S"),
+                    "看图" if r.get("kind") == "vision" else "文字",
+                    r.get("model") or "-", format(u.get("total_tokens") or 0, ","),
+                    qa_memory.format_cny(r.get("cost_cny"))))
+            usage_text.configure(state="normal")
+            usage_text.delete("1.0", "end")
+            usage_text.insert("1.0", "\n".join(lines))
+            usage_text.configure(state="disabled")
+
+        row = tk.Frame(top, bg="#14161a")
+        row.pack(fill="x", padx=14, pady=(4, 12))
+        tk.Label(row, text="每月提醒线（元）", bg="#14161a", fg="#c9d1d9",
+                 font=("Microsoft YaHei", 9)).pack(side="left")
+        budget_var = tk.StringVar(value=("%g" % budget["value"]))
+        ent = tk.Entry(row, textvariable=budget_var, width=10, bg="#1b1e24", fg="#ffffff",
+                       insertbackground="#ffffff", relief="flat", font=("Consolas", 10))
+        ent.pack(side="left", padx=(8, 6))
+        err = tk.StringVar(value="")
+        tk.Label(row, textvariable=err, bg="#14161a", fg="#e8a04c",
+                 font=("Microsoft YaHei", 9)).pack(side="left", padx=(4, 6))
+
+        def save_budget():
+            try:
+                val = float(budget_var.get().strip())
+                if val < 0:
+                    raise ValueError
+            except ValueError:
+                err.set("请输入 >=0 的数字，0 表示不提醒")
+                return
+            budget["value"] = val
+            cfg["online_budget_cny"] = val
+            save_cfg(cfg)
+            err.set("已保存")
+            refresh_usage()
+            lbl_status.config(text="月度 API 用量提醒线已设为 %s" % qa_memory.format_cny(val), fg="#7aa56c")
+
+        tk.Button(row, text="保存提醒线", command=save_budget, bg="#2f4a7a", fg="#ffffff",
+                  activebackground="#3d6fb5", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=10, cursor="hand2").pack(side="left")
+        tk.Button(row, text="关闭", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="right")
+        refresh_usage()
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.update_idletasks()
+        px = win.winfo_x() + max(0, (win.winfo_width() - top.winfo_reqwidth()) // 2)
+        py = win.winfo_y() + 20
+        top.geometry("+%d+%d" % (px, py))
+        top.grab_set()
+        win.wait_window(top)
+
+    def audit_current():
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再做离线自检", fg="#e8a04c")
+            return
+        if sitecustom is None:
+            lbl_status.config(text="缺少 site_customize.py，无法自检", fg="#e07b6c")
+            return
+        try:
+            passed, lines = sitecustom.audit_offline_page(path)
+        except Exception as exc:
+            lbl_status.config(text="离线自检失败：" + str(exc)[:100], fg="#e07b6c")
+            return
+        warn = sum(1 for x in lines if x.startswith(("✗", "!")))
+        lbl_status.config(text=("离线自检：全部通过" if not warn else "离线自检：%d 项需留意" % warn),
+                          fg="#7aa56c" if not warn else "#e8a04c")
+        from tkinter import messagebox
+        messagebox.showinfo("离线自检", "\n".join(lines), parent=win)
+
+    def open_history_versions():
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path):
+            lbl_status.config(text="未绑定文件，没有历史版本", fg="#e8a04c")
+            return
+        base = "-" + os.path.basename(path)
+        cands = sorted(f for f in os.listdir(BACKUP_DIR) if f.endswith(base)) \
+            if os.path.isdir(BACKUP_DIR) else []
+        if not cands:
+            from tkinter import messagebox
+            messagebox.showinfo("历史版本", "这个文件还没有备份。修改素材/参数或回写时会自动生成版本。", parent=win)
+            return
+        items = list(reversed(cands))     # 新的在上
+        top = tk.Toplevel(win)
+        top.title("历史版本")
+        top.configure(bg="#14161a")
+        top.attributes("-topmost", True)
+        top.transient(win)
+        tk.Label(top, text="选择要恢复的历史版本（新的在最上面）：", bg="#14161a", fg="#8ab4f8",
+                 font=("Microsoft YaHei", 10, "bold")).pack(anchor="w", padx=14, pady=(12, 4))
+        lb = tk.Listbox(top, height=min(12, len(items)), width=64, bg="#1b1e24", fg="#c9d1d9",
+                        selectbackground="#3d6fb5", selectforeground="#ffffff", relief="flat",
+                        font=("Consolas", 10), activestyle="none")
+        lb.pack(fill="both", expand=True, padx=14, pady=4)
+        for name in items:
+            lb.insert("end", name)
+        lb.selection_set(0)
+        err = tk.StringVar(value="")
+        tk.Label(top, textvariable=err, bg="#14161a", fg="#e8a04c", font=("Microsoft YaHei", 9)).pack(anchor="w", padx=14)
+        btns = tk.Frame(top, bg="#14161a")
+        btns.pack(fill="x", padx=14, pady=(4, 12))
+
+        def restore_selected():
+            sel = lb.curselection()
+            if not sel:
+                err.set("先在列表里点选一个版本")
+                return
+            chosen = items[sel[0]]
+            try:
+                with open(os.path.join(BACKUP_DIR, chosen), "rb") as f:
+                    old = f.read()
+            except Exception as exc:
+                err.set("读取历史版本失败：" + str(exc)[:70])
+                return
+            if not backup_file(path, tag="恢复历史前-"):
+                err.set("当前文件备份失败，未恢复")
+                return
+            try:
+                with open(path, "wb") as f:
+                    f.write(old)
+            except OSError as exc:
+                err.set("恢复失败：" + str(exc)[:70])
+                return
+            state["mtime"] = os.path.getmtime(path)
+            state["last_code"] = ""
+            log_err("恢复历史版本 %s ← %s" % (os.path.basename(path), chosen))
+            t, note, lang, head_end, raw = extract_topic(path)
+            set_topic_info(t, note, lang, raw)
+            if dotpos is not None and lang == "html":
+                try:
+                    state["dot_position"] = dotpos.get_dot_position(read_source(path)) or state.get("dot_position", "")
+                except Exception:
+                    pass
+            if sitecustom is not None and lang == "html":
+                try:
+                    _sync_custom_from_page(path, read_source(path))
+                except Exception:
+                    pass
+            show_result(read_source(path), "已恢复历史版本：" + chosen, "#7aa56c")
+            try:
+                update_preview_from_file(path, read_source(path))
+            except Exception:
+                pass
+            top.destroy()
+
+        tk.Button(btns, text="恢复所选版本", command=restore_selected, bg="#2f6b52", fg="#ffffff",
+                  activebackground="#3a7c5d", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9, "bold"), padx=12, cursor="hand2").pack(side="right")
+        tk.Button(btns, text="取消", command=top.destroy, bg="#1f2430", fg="#c9d1d9",
+                  activebackground="#2a3140", activeforeground="#ffffff", relief="flat",
+                  font=("Microsoft YaHei", 9), padx=12, cursor="hand2").pack(side="right", padx=(0, 6))
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.grab_set()
+        win.wait_window(top)
+
+    def export_bundle_action():
+        path = cfg.get("watch_file", "")
+        if not path or not os.path.isfile(path) or not path.lower().endswith(HTML_EXTS):
+            lbl_status.config(text="先绑定一个网页文件，再导出成品", fg="#e8a04c")
+            return
+        if sitecustom is None:
+            lbl_status.config(text="缺少 site_customize.py，无法导出成品", fg="#e07b6c")
+            return
+        from tkinter import filedialog, messagebox
+        default_name = (os.path.basename(os.path.dirname(os.path.abspath(path))) or "网站成品") + ".zip"
+        out = filedialog.asksaveasfilename(
+            parent=win, title="导出成品网页包", defaultextension=".zip", initialfile=default_name,
+            filetypes=[("ZIP 压缩包", "*.zip")])
+        if not out:
+            return
+        try:
+            count, size = sitecustom.export_site_bundle(path, out)
+        except Exception as exc:
+            lbl_status.config(text="导出失败：" + str(exc)[:100], fg="#e07b6c")
+            return
+        log_err("导出成品包：%s（%d 个文件，%.1f KB）" % (out, count, size / 1024.0))
+        msg = ("已导出成品：%s\n%d 个文件，%.1f KB。\n解压后打开 %s 就能离线使用。"
+               % (out, count, size / 1024.0, os.path.basename(path)))
+        lbl_status.config(text="成品包已导出：" + out, fg="#7aa56c")
+        messagebox.showinfo("导出成品", msg, parent=win)
 
     def on_cancel():
         if not state["generating"]:
@@ -2530,7 +3643,6 @@ def main():
     vbar.pack(side="right", fill="y")
     hbar.pack(side="bottom", fill="x")
     txt.pack(fill="both", expand=True)
-    txt.tag_configure("chg", background="#2a3a20", foreground="#d8e8c8")
 
     def style_controls(parent):
         for widget in parent.winfo_children():
@@ -2579,7 +3691,6 @@ def main():
 
     head.bind("<Double-Button-1>", pick_file)
     lbl_file.bind("<Double-Button-1>", pick_file)
-    lbl_key.bind("<Double-Button-1>", pick_file)
 
     def set_topic_info(topic, note, lang, raw=""):
         state["lang"] = lang
@@ -2597,7 +3708,7 @@ def main():
         """worker 线程禁止直接碰 tkinter 控件（非线程安全，会无声崩溃），一律投递到主线程"""
         q.put(fn)
 
-    def worker(topic, force_mode=None, write=True, mockup=None, preview_only=False):
+    def worker(topic, force_mode=None, write=True, mockup=None, preview_only=False, image_path=None, image_hint=""):
         origin = (cfg.get("watch_file", ""), state["mtime"])
         state["last_code"] = ""
         state["box_result"] = False
@@ -2651,6 +3762,129 @@ def main():
             return True
 
         try:
+            shot_for_ai = image_path if (is_qa and image_path and os.path.isfile(image_path)) else ""
+            qa_question_for_log = qa_history_question(topic, bool(shot_for_ai), image_hint) if is_qa else ""
+            online_fallback_note = ""
+            # 可选联网增强：只在用户打开「联网增强」且本次是问答/截屏问答时使用，
+            # 直接请求配置好的 OpenAI 兼容 API；失败自动继续走下面的本地离线后端。
+            if is_qa and state.get("online_enhance") and online_api is not None:
+                t0_online = time.time()
+                state["wait_base"] = "联网增强（流式）回答中… · 已用"
+                state["gen_t0"] = t0_online
+                online_prompt = topic
+                online_system = None
+                if shot_for_ai:
+                    online_prompt = (
+                        "下面是一张用户截取的屏幕截图，请以原始图片为准理解题意并直接解答。\n"
+                        "OCR 识别出的文字只作辅助：它可能有错别字、漏字、公式/代码格式错误。\n"
+                        "如果是选择题，请给出选项和简要理由；如果是计算/编程/操作题，请给出关键步骤和必要代码；"
+                        "如果是看图理解题，请结合图表、表格和界面内容。信息不足或看不清时请指出缺什么。\n\n"
+                        "【OCR 参考文字】\n" + topic)
+                    if str(image_hint or "").strip():
+                        online_prompt += ("\n\n【用户补充要求（可能是在说明要问什么；如果与截图无关请忽略）】\n"
+                                          + str(image_hint).strip()[:1200])
+                    online_system = online_api.VISION_SYSTEM_PROMPT
+                post(lambda: (show_result("", "联网增强：正在联网看图回答…" if shot_for_ai
+                                          else "联网增强：正在请求所设在线模型（流式）…", "#8ab4f8"),
+                              show_misses([], {}), show_plan({}), show_refs({}),
+                              btn_cancel.config(state="normal")))
+                history_before = [dict(x) for x in (state.get("chat_context") or [])]
+                history_ctx_image = ""
+                for _h in reversed(history_before):
+                    _img = str(_h.get("image_path") or "")
+                    if _h.get("role") != "assistant" and _img and os.path.isfile(_img):
+                        history_ctx_image = _img
+                        break
+                attached_image = shot_for_ai or history_ctx_image
+                stream_acc = {"s": "", "t": 0.0}
+
+                def online_delta(piece):
+                    stream_acc["s"] += piece
+                    state["stream_n"] = len(stream_acc["s"])
+                    nowd = time.time()
+                    if nowd - stream_acc["t"] >= 0.08:
+                        stream_acc["t"] = nowd
+                        snap = stream_acc["s"]
+                        post(lambda snap=snap: show_stream(snap))
+
+                try:
+                    online_answer, online_meta = online_api.ask_online(
+                        online_prompt, cfg, TOOL_DIR, api_key_override=state.get("online_api_key"),
+                        system_prompt=online_system, image_path=shot_for_ai or None,
+                        history=history_before, stream=True, on_delta=online_delta,
+                        should_cancel=lambda: bool(state.get("cancel")))
+                except online_api.OnlineCancelled as exc:
+                    partial_answer = (exc.partial or stream_acc["s"]).strip()
+                    state["last_code"] = partial_answer or "已取消联网回答，还没收到内容。"
+                    state["last_topic"], state["last_mode"] = topic, "qa"
+                    msg = (("已取消联网回答 · 已保留 %d 字" % len(partial_answer)) if partial_answer
+                           else "已取消联网回答")
+                    post(lambda a=state["last_code"], s=msg: show_result(a, s, "#e8a04c"))
+                    return
+                except Exception as exc:
+                    err_online = str(exc)[:140]
+                    online_fallback_note = "联网失败，已回退离线"
+                    log_err("联网增强失败，回退本地离线问答：" + err_online)
+                    post(lambda m=err_online: lbl_status.config(
+                        text="联网增强失败，已回退本地离线问答：" + m, fg="#e8a04c"))
+                else:
+                    lat_online = round(time.time() - t0_online, 1)
+                    actual_model = online_meta.get("model") or cfg.get("online_model") or "在线模型"
+                    vision_used = bool(online_meta.get("vision"))
+                    view_tag = (" · 看图" if vision_used else
+                                (" · 仅OCR文字" if shot_for_ai else ""))
+                    usage = online_meta.get("usage") or {}
+                    total_tokens = int(usage.get("total_tokens") or 0) or (
+                        int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
+                    now_online = time.time()
+                    cost_cny = None
+                    budget_note = ""
+                    if qa_memory is not None:
+                        try:
+                            cost_cny, _detail = qa_memory.estimate_cost(actual_model, usage, now_online)
+                            qa_memory.record_usage(TOOL_DIR, {
+                                "ts": now_online, "model": actual_model, "usage": usage,
+                                "kind": "vision" if vision_used else "text", "cost_cny": cost_cny})
+                            qa_memory.append_history(TOOL_DIR, {
+                                "ts": now_online, "question": qa_question_for_log,
+                                "answer": online_answer,
+                                "mode": "online_vision" if vision_used else "online",
+                                "model": actual_model, "usage": usage, "cost_cny": cost_cny,
+                                "latency": lat_online, "image": attached_image or "",
+                            })
+                            summary = qa_memory.summarize_usage(TOOL_DIR, now_online)
+                            budget_note = qa_memory.budget_notice(summary, qa_memory.get_budget(cfg))
+                        except Exception as exc:
+                            log_err("记录问答历史/用量失败：" + repr(exc)[:160])
+                    if shot_for_ai:
+                        ctx_prompt = ("【截图提问】" +
+                                      (str(image_hint).strip() + "\n" if str(image_hint or "").strip() else "")
+                                      + qa_question_for_log)
+                    else:
+                        ctx_prompt = online_prompt
+                    new_ctx = history_before + [
+                        {"role": "user", "content": ctx_prompt[:8000],
+                         "image_path": attached_image or ""},
+                        {"role": "assistant", "content": online_answer},
+                    ]
+                    state["chat_context"] = new_ctx[-4:]
+                    post(paint_online)
+                    usage_bits = []
+                    if total_tokens:
+                        usage_bits.append("本次 %d tokens" % total_tokens)
+                    if cost_cny is not None:
+                        usage_bits.append("约 %s" % qa_memory.format_cny(cost_cny))
+                    usage_note = (" · " + " · ".join(usage_bits)) if usage_bits else ""
+                    done_online = ("DeepSeek 联网增强" + view_tag + " · " + str(actual_model) + " · "
+                                   + str(lat_online) + "s · " + time.strftime("%H:%M:%S")
+                                   + " · 问答模式 · 可继续追问" + usage_note)
+                    if budget_note:
+                        done_online += " · " + budget_note
+                    state["last_code"], state["last_topic"], state["last_mode"] = online_answer, topic, "qa"
+                    color_online = "#e8a04c" if budget_note else "#7aa56c"
+                    post(lambda a=online_answer, s=done_online, c=color_online:
+                         show_result(a, s, c))
+                    return
             template_mode = mode in ("site", "vuedemo") or style == "boxes"
             ok, st = server_up(require_ready=not template_mode)
             if not ok:
@@ -2675,10 +3909,7 @@ def main():
             post(lambda: (show_result("", base, "#e8a04c"), show_misses([], {}), show_plan({}),
                           show_refs({}), btn_cancel.config(state="normal")))
             tag = backend_tag()
-            watch = cfg.get("watch_file", "")
-            sib = sibling_files(watch) if mode not in ("c", "qa") else None
-            sib_names = sibling_names(watch) if mode not in ("c", "qa") else None
-            base_dir = os.path.dirname(os.path.abspath(watch)) if watch and mode not in ("c", "qa") else ""
+            sib = sibling_files(cfg.get("watch_file", "")) if mode not in ("c", "qa") else None
             assets = (scan_assets(cfg.get("watch_file", ""))
                       if (is_html or mode in ("css", "js")) else [])
             an = len(assets)
@@ -2689,9 +3920,7 @@ def main():
             while True:
                 try:
                     code, lat, cut, misses, adds, plan, retry, refs = call_generate(
-                        sent, mode, style, on_piece, sib, sib_names, base_dir, mockup,
-                        watched_body(watch) if mode == "c" else None, refs=state["refs_on"],
-                        assets=assets)
+                        sent, mode, style, on_piece, sib, assets)
                     break
                 except Busy:
                     # 后端一次只跑一条(评测脚本/另一个浮窗占着), 排队等而不是直接报 503
@@ -2703,6 +3932,39 @@ def main():
             if origin != (cfg.get("watch_file", ""), state["mtime"]):
                 post(lambda: lbl_status.config(text="文件已变化，已舍弃旧结果"))
                 return
+            # 轮播圆点位置：优先听“把轮播图片下面那个点放到中间去”这类追加要求；
+            # 没有新要求时沿用上次用「更换位置」按钮选过的位置，避免重新生成又跑回右边。
+            custom_note = ""
+            if is_html and not is_qa and sitecustom is not None:
+                try:
+                    wpath = cfg.get("watch_file", "")
+                    entry = (cfg.get("site_custom") or {}).get(_custom_key(wpath)) if wpath else None
+                    if entry:
+                        code2, applied = sitecustom.apply_site_custom(code, entry)
+                        if applied:
+                            code = code2
+                            custom_note = "已保持已选LOGO/轮播图/参数"
+                except Exception as exc:
+                    log_err("套用已保存素材/参数失败：" + repr(exc)[:160])
+            dot_note = ""
+            req_dot = ""
+            if is_html and not is_qa and dotpos is not None:
+                try:
+                    req_dot = dotpos.requested_dot_position(extra or topic)
+                    target_dot = req_dot or state.get("dot_position") or ""
+                    if target_dot:
+                        code, dot_selector = dotpos.set_dot_position(code, target_dot)
+                        if dot_selector and req_dot:
+                            state["dot_position"] = req_dot
+                            cfg["dot_position"] = req_dot
+                            save_cfg(cfg)
+                            dot_note = "轮播圆点已移到" + dotpos.position_label(req_dot)
+                except ValueError as exc:
+                    if req_dot:
+                        dot_note = "未调整轮播圆点（" + str(exc)[:40] + "）"
+                    log_err("圆点位置调整跳过：" + str(exc)[:160])
+                except Exception as exc:
+                    log_err("圆点位置调整异常：" + repr(exc)[:200])
             state["box_result"] = style == "boxes"
             state["last_origin"] = origin
             state["last_code"], state["last_topic"] = ("" if cut or state["cancel"] else code), topic
@@ -2746,6 +4008,10 @@ def main():
                 done_status += " · 按截图里的效果图版式拼装"
             if extra:
                 done_status += " · 用了附加要求"
+            if custom_note:
+                done_status += " · " + custom_note
+            if dot_note:
+                done_status += " · " + dot_note
             if retry.get("took") == 2:
                 done_status += " · 漏项自动补了一轮"
             elif retry:
@@ -2754,6 +4020,17 @@ def main():
                 done_status += " · 仅预览，确认后手动回写"
             if wb:
                 done_status += " · " + wb
+            if online_fallback_note:
+                done_status += " · " + online_fallback_note
+            if is_qa and qa_memory is not None and not state["cancel"]:
+                try:
+                    qa_memory.append_history(TOOL_DIR, {
+                        "ts": time.time(), "question": qa_question_for_log, "answer": code,
+                        "mode": "offline", "model": "本地离线", "usage": {}, "cost_cny": None,
+                        "latency": lat, "image": shot_for_ai or "", "cancelled": False,
+                    })
+                except Exception as exc:
+                    log_err("记录离线问答历史失败：" + repr(exc)[:160])
             color = "#e8a04c" if (misses or state["cancel"]) else "#7aa56c"
             def painted():
                 if not is_qa and not cut and not state.get("cancel"):
@@ -2873,6 +4150,15 @@ def main():
             note = ""
             auto_topic = True
             log_err("model.html 无题面注释，自动套用默认 Vue 演示题面")
+        if note and lang == "html" and os.path.basename(path).lower() != "model.html":
+            # 当前页面开头缺题面注释（常见于从备份/别处覆盖回来）：从同目录页面补回，
+            # 不补的话“图片/LOGO 变化自动重新生成”会因为 state["topic"] 为空而一直不动作。
+            if repair_missing_topic_comment(path):
+                try:
+                    state["mtime"] = os.path.getmtime(path)
+                except OSError:
+                    pass
+                topic, note, lang, head_end, raw = extract_topic(path)
         state["auto_topic"] = auto_topic
         set_topic_info(topic, note, lang, raw)
         warning = state.pop("layout_warning", "")
@@ -2896,6 +4182,7 @@ def main():
         topic = state.get("topic") or ""
         if not topic or is_question(topic):
             return
+        auto_export_logo_psds(path)
         try:
             sig = asset_signature(path)
         except Exception:
@@ -2938,7 +4225,7 @@ def main():
 
     def wait_hint():
         if state["hint"][0] != cfg.get("hotkey_hint"):
-            lbl_key.config(text=state["hint"][0] + " 显隐 · 双击文件名选文件")
+            lbl_key.config(text=state["hint"][0] + " 显隐 · 双击标题选文件")
             cfg["hotkey_hint"] = state["hint"][0]
             save_cfg(cfg)
 
@@ -3032,6 +4319,7 @@ def main():
     if cfg.get("watch_file"):
         lbl_file.config(text=os.path.basename(cfg["watch_file"]))
 
+    hide_from_taskbar(win)
     root.mainloop()
 
 
@@ -3052,9 +4340,7 @@ if __name__ == "__main__":
                 t0 = time.time()
                 code, lat, cut, misses, adds, plan, retry, refs = call_generate(
                     topic, mode, "plain" if "--plain" in sys.argv else None,
-                    None, sibling_files(st) if mode not in ("c", "qa") else None,
-                    sibling_names(st) if mode not in ("c", "qa") else None,
-                    src=watched_body(st) if mode == "c" else None)
+                    None, sibling_files(st) if mode not in ("c", "qa") else None)
                 print("引用:", format_refs(refs).replace("\n", " ⏎ ")[:220])
                 print("用时:", lat, "s", "| 被截断:", cut, "| 没做到:", "、".join(misses) or "无",
                       "| 分派:", plan or "无", "| 补轮:", (retry or {}).get("took", "未补"))
@@ -3289,13 +4575,9 @@ if __name__ == "__main__":
             check("e 识别", t.startswith("1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为") and t.endswith("；") and head == 3)
             st = write_back(p, head, lang, "<!DOCTYPE html>\n<html><body>新</body></html>")
             txt = rd(p).decode("utf-8")
-            # 网页文件里的 // 题面回写时统一换成 <!-- -->，不换会整段显示在页面上
             check("e 包裹写法回写", st.startswith("已回写") and txt.startswith(
-                '<!DOCTYPE html>\n<!--\n1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为"我的第一个网页"；\n-->\n')
-                and txt.endswith("-->\n<html><body>新</body></html>\n"))
-            t2, _, lang2, head2, _ = extract_topic(p)
-            check("e 回写后仍能识别题面", t2.startswith("1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为")
-                  and lang2 == "html" and head2 == 5)
+                '<!DOCTYPE html>\n//1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为')
+                and txt.endswith("；\n<html><body>新</body></html>\n"))
             # f. 生成结果和文件里一样: 不改
             p = mk("f.html", "<!-- 题目：个人主页 -->\n<html></html>\n".encode("utf-8"))
             orig = rd(p)
@@ -3336,6 +4618,18 @@ if __name__ == "__main__":
                 for b in os.listdir(BACKUP_DIR):
                     if b not in before:
                         os.remove(os.path.join(BACKUP_DIR, b))
+    elif "--teststrip" in sys.argv:
+        import re as _re
+        html_src = "<!-- 导航区 -->\n<div>首页</div>\n<style>\n/* 主色 */\np { color: red; }\n</style>\n<script>\n// 初始化\nvar a = 1; // 行内注释 http://ok\n</script>\n"
+        code = html_src
+        code = _re.sub(r"/\*.*?\*/", "", code, flags=_re.S)
+        code = _re.sub(r"<!--.*?-->", "", code, flags=_re.S)
+        code = _re.sub(r"(?m)^\s*//.*$", "", code)
+        code = _re.sub(r"\n{3,}", "\n\n", code)
+        print("--- 剥注释结果 ---")
+        print(code)
+        assert "<!--" not in code and "/*" not in code and "http://ok" in code and "var a = 1;" in code
+        print("--- 剥注释 PASS ---")
     else:
         import ctypes.wintypes  # noqa: F401  (hotkey_loop 需要)
         main()

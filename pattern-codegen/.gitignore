@@ -8,6 +8,11 @@ ai浮窗_shot.png
 ai浮窗_ocr.json
 ai浮窗_config.json
 ai浮窗_backup/
+ai浮窗_last_shot.png
+ai浮窗_online_key.dat
+ai浮窗_qa_history.jsonl
+ai浮窗_api_usage.jsonl
+ai浮窗_qa_shots/
 一键删除.zip
 
 

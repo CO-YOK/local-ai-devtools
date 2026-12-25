@@ -26,3 +26,4 @@ ai/model/*
 !ai/model/README.md
 ai/py312/
 ai/py312-cuda/
+_patch_backup/

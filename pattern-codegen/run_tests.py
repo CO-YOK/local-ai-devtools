@@ -58,6 +58,9 @@ def suites():
         ("online_enhance", "联网增强（假接口）流式/视觉/错误处理回归", py("test_online_enhance.py"),
          sys.executable, "FAIL"),
     ]
+    if sys.platform == "win32":
+        out.append(("floater_startup", "浮窗启动、文件绑定及题库参考开关",
+                    py("test_floater_startup.py"), sys.executable, "FAIL"))
     for flag in ("--testtopic", "--testwrite", "--testrefs", "--testdev", "--testscaffold"):
         out.append(("floater" + flag, "ai浮窗.pyw " + flag,
                     py("ai浮窗.pyw", flag), sys.executable, "FAIL"))

@@ -1367,6 +1367,7 @@ def main():
         "last_code": "",
         "last_topic": "",
         "last_mode": "",
+        "refs_on": cfg.get("refs_on", True) is not False,
         "refs": [],
         "auto_replace": bool(cfg.get("auto_replace", True)),
         "style_file": "",

@@ -45,9 +45,13 @@ MANIFEST = f"""<?xml version="1.0" encoding="utf-8"?>
 """
 
 with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
+    for dep in ("ag-psd","pako","base64-js"):
+        z.write(os.path.join(HERE,"node_modules",dep,"LICENSE"),"extension/licenses/"+dep+".md")
+    bundle="node_modules/ag-psd/dist/bundle.js"
+    z.write(os.path.join(HERE,bundle),"extension/"+bundle)
     z.writestr("[Content_Types].xml", CONTENT_TYPES)
     z.writestr("extension.vsixmanifest", MANIFEST)
-    for f in ("package.json", "extension.js", "studio.js", "layers.js", "README.md"):
+    for f in ("package.json", "extension.js", "studio.js", "README.md"):
         z.write(os.path.join(HERE, f), "extension/" + f)
 
 with zipfile.ZipFile(OUT) as z:

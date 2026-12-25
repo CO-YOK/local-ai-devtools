@@ -4,8 +4,8 @@
 
 ## 用法
 
-0. Ctrl+Alt+Shift+L 打开分层设计。SVG 可独立导出，PSD 和 PNG 需要本机 Photoshop。
-1. 安装 `logo-floater-0.2.0.vsix`（VS Code 扩展面板 → 从 VSIX 安装）。
+0. Ctrl+Alt+Shift+L 打开分层设计。SVG 可独立导出，PSD、PNG、SVG 均由内置引擎离线生成，打开 PSD 后按 F7 查看图层。
+1. 安装 `logo-floater-0.3.0.vsix`（VS Code 扩展面板 → 从 VSIX 安装）。
 2. `Ctrl+Alt+L` 或右键菜单「Logo 浮窗：打开」拉起浮窗（扩展只负责启动，浮窗独立于 VS Code 存在）。
 3. 浮窗内：
    - `Alt+L` 全局显隐（任何时候都生效，不只 VS Code 里）
@@ -28,5 +28,6 @@ G:\Tools\logo-floater\
 ## 重新打包扩展
 
 ```
+npm ci --ignore-scripts --prefix vscode-extension
 python vscode-extension\build_vsix.py
 ```

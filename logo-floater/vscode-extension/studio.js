@@ -24,28 +24,72 @@ function svg(parts){
  '<polygon fill="#'+p.color+'" points="'+p.points.join(' ')+'"/>':
  '<text font-family="Microsoft YaHei,sans-serif" font-weight="700" font-size="'+p.size+'" fill="#'+p.color+'" x="'+p.x+'" y="'+p.y+'">'+escape(p.value)+'</text>').join('')+'</svg>'
 }
-async function save(dir,parts,ps){
- fs.writeFileSync(path.join(dir,'logo.svg'),svg(parts),{flag:'wx'})
- if(!ps)return
- const jsx='var parts='+JSON.stringify(parts)+', base='+JSON.stringify(dir.replaceAll('\\','/')+'/')+';\n'+fs.readFileSync(path.join(__dirname,'layers.js'),'utf8')
- const cmd='$ErrorActionPreference="Stop";$app=New-Object -ComObject Photoshop.Application;$app.DoJavaScript([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("'+Buffer.from(jsx).toString('base64')+'")))'
- return (await require('util').promisify(require('child_process').execFile)('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(cmd,'utf16le').toString('base64')],{windowsHide:true,timeout:100000})).stdout.trim()
+function renderFiles(parts) {
+  function canvas() {
+    const c = document.createElement('canvas')
+    c.width = 900
+    c.height = 240
+    return c
+  }
+  const merged = canvas()
+  const children = parts.map((p,i) => {
+    const layer = canvas(), ctx = layer.getContext('2d')
+    const item = {name:p.label, canvas:layer}
+    ctx.fillStyle = '#' + p.color
+    if (p.points) {
+      ctx.beginPath()
+      for (const [x,y] of p.points) ctx.lineTo(x,y)
+      ctx.closePath()
+      ctx.fill()
+      item.name = (i+1)+' · '+p.label
+    } else {
+      const title = p.y !== 207
+      item.name = (title?'品牌名 · ':'副标题 · ')+p.value
+      ctx.font = 'bold '+p.size+'px "Microsoft YaHei",sans-serif'
+      ctx.fillText(p.value,p.x,p.y)
+      const [r,g,b] = p.color.match(/../g).map(v=>parseInt(v,16))
+      item.text = {text:p.value, transform:[1,0,0,1,p.x,p.y],
+        style:{font:{name:'MicrosoftYaHei-Bold'},fontSize:p.size,fillColor:{r,g,b}}}
+    }
+    merged.getContext('2d').drawImage(layer,0,0)
+    return item
+  })
+  const psd = window.agPsd.writePsd({width:900,height:240,canvas:merged,children},{trimImageData:true})
+  return {psd,png:merged.toDataURL('image/png').split(',')[1]}
+}
+
+function save(dir,parts,files){
+  fs.writeFileSync(path.join(dir,'logo.svg'),svg(parts),{flag:'wx'})
+  if(!files)return
+  const psd = Buffer.from(files.psd), png = Buffer.from(files.png,'base64')
+  if(psd.toString('ascii',0,4)!=='8BPS'||png.toString('ascii',1,4)!=='PNG')throw Error('文件格式异常')
+  fs.writeFileSync(path.join(dir,'logo.psd'),psd,{flag:'wx'})
+  fs.writeFileSync(path.join(dir,'logo.png'),png,{flag:'wx'})
 }
 function open(seed,done){
  const v=require('vscode'),w=v.window,p=w.createWebviewPanel('logoStudio','分层 Logo',v.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]})
  const nonce=require('crypto').randomBytes(16).toString('hex')
+ const bundle=fs.readFileSync(require.resolve('ag-psd/dist/bundle.js'),'utf8').replace(/<\/script/gi,'<\\/script')
  p.webview.html=`<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'nonce-${nonce}'">
  <style>body{max-width:970px;margin:36px auto}input,button{background:var(--vscode-input-background,#333);color:inherit;border:0;padding:11px;margin:4px;border-radius:6px}button{cursor:pointer;background:#1463bc;color:white}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}svg{background:white;width:94%;height:auto;padding:3%;border-radius:10px;cursor:pointer}svg.active{outline:4px solid #249cff}</style>
  <h2>品牌设计 / 分层导出</h2><input id="brand" maxlength="32" placeholder="品牌名称"><input id="sub" maxlength="48" placeholder="副标题（可选）"><input id="styleText" placeholder="汽车、生态、高端金、红色…"><main></main>
- <button id="ps">导出 PSD + PNG + SVG</button><button id="vector">仅 SVG</button> Photoshop 需已安装 · 图形独立像素层，文字可编辑
- <script nonce="${nonce}">${design.toString()} ${svg.toString()}
+ <button id="ps">导出 PSD + PNG + SVG</button><button id="vector">仅 SVG</button> 离线生成 · 无需启动 Photoshop · 图形分层，文字可编辑 <p id="status"></p>
+ <script nonce="${nonce}">${bundle}</script><script nonce="${nonce}">${renderFiles.toString()} ${design.toString()} ${svg.toString()}
  const api=acquireVsCodeApi(),inputs=[...document.querySelectorAll('input')],main=document.querySelector('main')
  let idx=0
  function values(){return inputs.map(x=>x.value.trim())}
  function draw(){main.innerHTML='';for(let j=0;j<8;j++){main.insertAdjacentHTML('beforeend',svg(design(...values(),j)));const el=main.lastChild;el.classList.toggle('active',idx===j);el.onclick=()=>{idx=j;draw()}}}
  inputs.forEach(x=>x.oninput=draw)
  window.onmessage=e=>{inputs[0].value=e.data;draw()}
- function send(ps){api.postMessage({values:values(),idx,ps})}
+ function send(ps){
+   const status=document.querySelector('#status'),args=values()
+   if(!args[0]){status.textContent='请先输入品牌名称';return}
+   try{
+     const files=ps?renderFiles(design(...args,idx)):null
+     api.postMessage({values:args,idx,ps,files})
+     status.textContent=''
+   }catch(e){status.textContent='生成失败：'+e.message}
+ }
  document.querySelector('#ps').onclick=()=>send(true)
  document.querySelector('#vector').onclick=()=>send(false)
  api.postMessage({ready:true});draw()</script>`
@@ -56,10 +100,10 @@ function open(seed,done){
  const pick=await w.showOpenDialog({canSelectFiles:false,canSelectFolders:true,openLabel:'选择保存位置（新建子目录）'})
  if(!pick)return
  const dir=fs.mkdtempSync(path.join(pick[0].fsPath,'Logo-'))
- try{await save(dir,design(name,sub,style,m.idx),m.ps)
+ try{save(dir,design(name,sub,style,m.idx),m.ps?m.files:null)
  if(m.ps&&typeof done==='function')done(dir)
- w.showInformationMessage('已生成 '+dir)
- }catch(e){w.showErrorMessage('导出失败，请检查 Photoshop 是否可用。请查看 '+dir+' 中已保存的文件。')}
+ const pickAction=await w.showInformationMessage('已生成 '+dir,'显示文件');if(pickAction)await v.commands.executeCommand('revealFileInOS',v.Uri.file(path.join(dir,m.ps?'logo.psd':'logo.svg')))
+ }catch(e){w.showErrorMessage('导出失败，'+e.message+'。请查看 '+dir+' 中已保存的文件。')}
  })
 }
 module.exports={open,design,svg,save}

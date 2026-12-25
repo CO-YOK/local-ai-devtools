@@ -31,3 +31,11 @@ build/
 *浮窗_config.json
 *浮窗_log.txt
 *浮窗_cmd.json
+# 个人问答、联网增强、截图与备份（可能含密钥/隐私，永不入库）
+*浮窗_online_key.dat
+*浮窗_qa_history.jsonl
+*浮窗_api_usage.jsonl
+*浮窗_qa_shots/
+*浮窗_last_shot.png
+*浮窗_ocr.json
+*浮窗_backup/

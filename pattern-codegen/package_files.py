@@ -9,7 +9,9 @@ DIST = ROOT / "dist"
 EXAMPLE = "ai/runtime_config.example.json"
 WEIGHTS = {".safetensors", ".gguf", ".ckpt", ".pth", ".pt", ".onnx", ".bin"}
 CODE = ["assist.py", "c_repair.py", "runtime_settings.py", "vue_assets.py",
-        "site_template.py", "industry_templates.py", "vue3_template.py", EXAMPLE, "ai/model/README.md"]
+        "site_template.py", "industry_templates.py", "vue3_template.py",
+        "dot_position.py", "logo_assets.py", "online_enhance.py", "qa_memory.py", "site_customize.py",
+        EXAMPLE, "ai/model/README.md"]
 
 
 def extensions():

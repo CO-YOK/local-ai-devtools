@@ -31,6 +31,8 @@ Set-Location pattern-codegen
 | [tests](pattern-codegen/tests/) 与 [testlogs](pattern-codegen/testlogs/) | 测试数据及版本记录 |
 | [docs](pattern-codegen/docs/) 与 [tools](pattern-codegen/tools/) | 手册与开发辅助脚本 |
 
+本机现行版并入的**轮播圆点、网页换素材/参数、问答历史、可选联网增强**见 [联网增强与网页定制](pattern-codegen/docs/联网增强与网页定制.md)。联网增强默认关闭，代码生成仍走本地离线模型；截图、问答历史、API Key 加密文件均只保存在本机并被 Git 忽略，禁止提交。
+
 ## 构建与测试
 
 在 pattern-codegen 目录执行。构建 VSIX 只需 Python。安装后请把 VS Code 的 aiFloater.toolDir、boxEditor.toolDir 指向实际的 pattern-codegen 目录。Logo 独立安装，见 [Logo 说明](logo-floater/README.md)。

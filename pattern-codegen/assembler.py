@@ -581,7 +581,7 @@ def try_build(mode, text, names=None, base=None, mockup=None, boxspec=None, stac
     LAST_PATH = ""
     if mode != "web":
         return "", []
-    text = topic_only(text)
+    text = text if boxspec else topic_only(text)
     kind = detect(text)
     spec = None
     try:
@@ -600,6 +600,12 @@ def try_build(mode, text, names=None, base=None, mockup=None, boxspec=None, stac
         import box_render
         bspec = boxspec if isinstance(boxspec, dict) else box_render.load_spec(str(boxspec))
         if bspec:
+            requirement = str(bspec.get("requirement") or "")[:8000]
+            if requirement and requirement not in text:
+                text += "\n"+requirement
+            if bspec.get("brand"):
+                text = "企业名称："+str(bspec["brand"])[:32]+"。"+text
+            content = _content(text, dirs)
             st = stack if stack in ("html", "vue") else ("vue" if kind == "vue" else "html")
             built, used = box_render.build(bspec, text, content, names, stack=st)
             if built:
@@ -609,6 +615,8 @@ def try_build(mode, text, names=None, base=None, mockup=None, boxspec=None, stac
         LAST_PATH = "mockup"
         return build_portal_spec(spec, text, names, content)
     if kind == "vue":
+        if re.search(r"vue\s*3|Vue\.createApp", text, re.I):
+            return "", []  # 不把 Vue 3 自定义页面交给 Vue 2 拼装器
         return build_vue(text, names)
     if kind == "portal":
         return build_portal(text, names, content)

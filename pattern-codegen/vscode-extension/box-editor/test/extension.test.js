@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const Module = require('module');
 
-const TOOL = 'G:\\Tools\\pattern-codegen';
+const TOOL = require('path').resolve(__dirname, '../../..');
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'box_ext_'));
 const OUT = path.join(DIR, '导出.html');
 const BLOB = path.join(DIR, '导出_boxes.json');
@@ -135,7 +135,7 @@ async function main() {
     const panel = panels[0];
     add('建了面板并写进页面', !!panel && /Content-Security-Policy/.test(panel.webview.html)
         && /acquireVsCodeApi/.test(panel.webview.html) && panel.webview.html.indexOf(DIR.replace(/\\/g, '\\\\')) > 0);
-    add('目录记进了设置', cfgMap.dir === DIR, cfgMap.dir);
+    add('不再写全局目录设置', cfgMap.dir === '', cfgMap.dir);
 
     // 页面发来的读取
     await panel._onMsg({ type: 'fetch', id: 1, url: '/api/boxspec?dir=' + encodeURIComponent(DIR), method: 'GET', body: '' });
@@ -200,6 +200,16 @@ async function main() {
     // 再次打开：复用同一个面板
     await cmds['boxEditor.open']({ fsPath: DIR });
     add('重复打开复用面板', panels.length === 1 && panel.revealed === 1, 'panels=' + panels.length);
+    const relaid = panel.webview.messages.filter(m => m.type === 'setDir' && m.checkLayout === true);
+    add('复用面板时带回目录并要求查布局', relaid.length === 1 && relaid[0].dir === DIR, JSON.stringify(relaid));
+
+    // 目录来源改成活动编辑器：不再读全局 dir 设置，也不弹选择框
+    stub.window.activeTextEditor = { document: { uri: { scheme: 'file', fsPath: path.join(DIR, 'index.html') } } };
+    openDialog = null;
+    await cmds['boxEditor.open'](undefined);
+    const fromEditor = panel.webview.messages.filter(m => m.type === 'setDir' && m.dir === DIR);
+    add('活动页面所在目录直接复用', fromEditor.length === 2, JSON.stringify(fromEditor.map(m => m.dir)));
+    stub.window.activeTextEditor = undefined;
 
     // 启动后端命令：已经在跑就只提示
     await cmds['boxEditor.startBackend']();

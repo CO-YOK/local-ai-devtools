@@ -138,3 +138,64 @@ def lookup_drill(text):
         if text==q+"只答数字" and re.match(r"^-?[0-9]+。", a):
             return a.split("。")[0]
     return None
+
+
+# 仅匹配短的独立网页问题，带条件的追问和调试题交给模型。
+WEB_RECIPES = (
+    (r"(?:图片)?轮播(?:图)?(?:效果)?", """用一个数组保存图片，用下标记录当前项。定时器切换图片，下标对图片数量取余就能循环。把下面代码放入 HTML 的 body，并将两张图放入 images 文件夹。
+<img id="slide" src="images/banner2.jpg" alt="广告 1" style="width:100%;height:320px;object-fit:cover">
+<button id="prev" type="button">上一张</button>
+<button id="pause" type="button">暂停</button>
+<button id="next" type="button">下一张</button>
+<script>
+const paths = ['images/banner2.jpg','images/banner3.jpg'];
+const slide = document.getElementById('slide');
+let index = 0;
+function change(step) {
+  index = (index + step + paths.length) % paths.length;
+  slide.src = paths[index];
+  slide.alt = '广告 ' + (index + 1);
+}
+document.getElementById('prev').onclick = () => change(-1);
+document.getElementById('next').onclick = () => change(1);
+const play = () => setInterval(() => change(1), 4000);
+let timer = play();
+document.getElementById('pause').onclick = function () {
+  if (timer) { clearInterval(timer); timer = null; }
+  else { timer = play(); }
+  this.textContent = timer ? '暂停' : '播放';
+};
+</script>
+等待 4 秒看是否切图，暂停后应仍能手动翻页。"""),
+    (r"(?:导航栏?|菜单)(?:水平)?(?:居中)?(?:等宽|均分)(?:效果)?", """让导航使用 Flex 布局，每项分配相同的剩余空间。
+<nav><a href="#">首页</a><a href="model.html">简介</a></nav>
+<style>nav{display:flex}nav a{flex:1;text-align:center}nav a:hover{color:blue}</style>"""),
+    (r"(?:div|元素|盒子|内容)?(?:水平垂直|垂直水平|上下左右)?居中", """父容器使用 Flex。justify-content 控制主轴，align-items 控制交叉轴。垂直居中需要父容器有可用高度。
+<div style="display:flex;justify-content:center;align-items:center;height:240px"><span>居中内容</span></div>"""),
+    (r"(?:插入|添加|显示)?图片(?:标签)?", """img 用 src 指定图片相对路径，alt 提供替代文字。
+<img src="images/1.jpg" alt="蓝色汽车" style="max-width:100%;height:auto">"""),
+    (r"(?:在)?新窗口打开(?:超)?链接|(?:超)?链接(?:在)?新窗口打开", """用 target 指定新浏览上下文，浏览器可能以新标签页展示。
+<a href="model.html" target="_blank" rel="noopener">公司简介</a>"""),
+    (r"(?:制作)?表单(?:元素)?", """form 的 action 指定提交地址，name 是提交字段名，required 表示必填。
+<form action="model.html" method="get"><label>业务<input name="q" required></label><button type="submit">搜索</button></form>"""),
+    (r"(?:css)?盒模型", "标准盒模型由内容、内边距 padding、边框 border、外边距 margin 组成。设 box-sizing:border-box 后，指定宽度包含内边距和边框，仍不包含外边距。"),
+    (r"div(?:和|与)span(?:区别|有什么区别)", "div 默认是块级容器，通常独占一行。span 默认是行内容器，适合标记一句话中的部分文字。CSS 的 display 可以改变两者布局。"),
+    (r"(?:id(?:与|和)class|class(?:与|和)id)(?:区别|有什么区别)", "id 在文档中应唯一，CSS 用 #title 选择。class 可复用，一个元素可拥有多个类，CSS 用 .item 选择。"),
+    (r"html(?:5)?", "HTML 是超文本标记语言，用标签表达网页结构。head 放元信息，body 放可见内容。CSS 控制外观，JavaScript 处理交互。"),
+)
+
+
+def web_recipe(question):
+    import re
+    q = re.sub(r"\s+", "", question).strip("？?。！!")
+    if q.startswith("【问答领域：C语言】"):
+        return ""
+    q = re.sub(r"^【问答领域：(网页|综合)】", "", q)
+    if re.fullmatch(r"(?:什么是)?html5?(?:是什么)?",q,re.I):
+        return WEB_RECIPES[-1][1]
+    q = re.sub(r"^(?:请问|请)?(?:如何|怎么|怎样|什么是)?(?:使用|用)?(?:html(?:5)?(?:css)?(?:js)?)?(?:如何|怎么|怎样)?(?:实现|制作|写出|做)?", "", q, flags=re.I) or q
+    q = re.sub(r"是什么$|怎么写$|如何实现$|怎么实现$","", q.replace("的",""))
+    for pattern, answer in WEB_RECIPES:
+        if re.fullmatch(pattern,q,re.I):
+            return answer
+    return ""

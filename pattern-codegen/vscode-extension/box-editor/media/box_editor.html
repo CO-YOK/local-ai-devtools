@@ -167,7 +167,12 @@ body.vscode-dark .hd, body.vscode-high-contrast .hd { background: #fff; }
     <label>页面宽 <input id="pgW" type="number" min="100" max="6000" value="1024"></label>
     <label>页面高 <input id="pgH" type="number" min="100" max="12000" value="1000"></label>
     <label>目录 <input id="dir" type="text" placeholder="盒模型保存到哪个文件夹"></label>
+    <label><input type="checkbox" id="useBank" checked>题库参考</label>
     <button id="btnLoad">读取</button>
+    <button id="importPage" title="选择可信 HTML，可同时选中图片和 CSS，按页面区域划分，导出时保留原始脚本">导入网页</button>
+    <button id="importFolder" title="读取站点根目录 index.html、样式和图片尺寸">导入站点目录</button>
+    <input hidden type="file" id="pageFolder" webkitdirectory multiple>
+    <input hidden type="file" id="pageFile" multiple accept=".html,.htm,.css,image/*">
     <button id="btnSave" class="main">保存</button>
     <button id="btnExport">导出 JSON</button>
     <label>底图<input id="traceFile" type="file" accept="image/jpeg,image/png,image/webp" style="width:96px"></label>
@@ -360,12 +365,16 @@ function spec() {
             o.fill = { up: f.up, down: f.down, left: f.left, right: f.right, mode: f.mode };
         }
         if (b.bg) o.bg = b.bg;
+        if (b.heading) o.heading = b.heading;
         if (b.ai) o.ai = b.ai;
+        if (b.origin) o.origin = b.origin;
         if (b.children.length) o.children = b.children.map(one);
         return o;
     };
     const result={page:{w:S.page.w,h:S.page.h},boxes:S.boxes.map(one)};
     const brand=$('brandInput').value.trim(), requirement=$('examTopic').value.trim();
+    if(!$("useBank").checked)result.refs=false;
+    if(S.source)result.source=S.source;
     if(brand)result.brand=brand;
     if(requirement)result.requirement=requirement;
     return result;
@@ -792,6 +801,7 @@ function syncAi() {
 async function aiGenerate() {
     const b = S.sel;
     if (!b) return msg('先选中一个盒模型', true);
+    if (b.origin) return msg('原页区域保留原代码；需要新内容请新增盒子',true);
     if (AI_TYPES.indexOf(b.type) < 0) return msg('「' + b.type + '」不用 AI 生成内容', true);
     const instruction = $('aiReq').value.trim();
     if (!instruction) {
@@ -1251,8 +1261,8 @@ function parseSpec(sp) {
         h: Math.max(MIN, Math.round(num(b.h, 60))),
         fill: b.fill ? normFill(b.fill) : normFill({ down: !!b.vfill, right: !!b.hfill }),
         pos: POS.some(p => p[0] === b.pos) ? b.pos : (b.relative ? 'relative' : 'static'),
-        bg: typeof b.bg === 'string' ? b.bg : '',
-        ai: normAi(b.ai),
+        bg: typeof b.bg === 'string' ? b.bg : '', heading: b.heading || '',
+        ai: normAi(b.ai), origin: b.origin || null,
         parent: parent,
         children: []
     });
@@ -1298,6 +1308,8 @@ function applySpec(sp) {
     $('brandInput').value=sp.brand||'';
     S.page.w = p.page.w;
     S.page.h = p.page.h;
+    $("useBank").checked=sp.refs!==false;
+    S.source = sp.source || null;
     S.boxes = p.boxes;
     S.boxes.forEach(b => {
         applyFill(b);
@@ -1361,6 +1373,94 @@ function commitInputs() {
     return '';
 }
 
+// Only measure a stripped clone. Keep scripts and event handlers in the inert original.
+const measureNonce = document.currentScript.nonce;
+function splitPage(raw, sizes=new Map(), sheets=[]) {
+    const doc = new DOMParser().parseFromString(raw, 'text/html');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-20000px;top:0;width:'+S.page.w+'px;visibility:hidden;pointer-events:none';
+    const shadow = host.attachShadow({mode:'closed'});
+    const body = doc.body.cloneNode(true);
+    const originals = [doc.body,...doc.body.querySelectorAll('*')];
+    const map = new Map();
+    [body,...body.querySelectorAll('*')].forEach((el,i)=>{
+        map.set(el,originals[i]);
+        if (el.localName === 'img') {
+            const size=sizes.get((el.getAttribute('src')||'').split(/[?#]/)[0].split('/').pop());
+            if(size){
+                if(!el.hasAttribute('width'))el.width=size.width;
+                el.style.aspectRatio = size.width + '/' + size.height;
+            }
+        }
+        if (/^(SCRIPT|STYLE|LINK|META|BASE|IFRAME|OBJECT|EMBED|SVG|AUDIO|VIDEO|SOURCE|FRAME|APPLET)$/i.test(el.tagName) ||
+            el.tagName.includes('-')) {el.remove();return;}
+        for(const attr of [...el.attributes]) {
+            if(!/^(class|id|style|width|height|hidden|alt|type|value|role|data-[\w-]+)$/i.test(attr.name) ||
+                /url\s*\(/i.test(attr.value)) el.removeAttribute(attr.name);
+        }
+    });
+    const style = document.createElement('style');
+    style.nonce = measureNonce;
+    style.textContent = 'body{display:block;margin:0}'+[...sheets.map(textContent=>({textContent})),...doc.querySelectorAll('style')]
+        .map(e=>e.textContent.replace(/@import[^;]*;|url\([^)]*\)/gi,'')).join('\n');
+    shadow.append(style,body);
+    document.body.append(host);
+    try {
+        const visible = el => [...el.children].filter(c=>c.offsetWidth && c.offsetHeight);
+        let root=body;
+        while(visible(root).length===1 && visible(visible(root)[0]).length) root=visible(root)[0];
+        const rect=root.getBoundingClientRect();
+        const nodes=visible(root);
+        if(!nodes.length) throw Error('没有可测量的静态区域，请使用带内联样式的完整网页');
+        const key='data-layout-'+Math.random().toString(36).slice(2);
+        let w=rect.width, h=rect.height;
+        const boxes=nodes.map((el,i)=>{
+            const r=el.getBoundingClientRect(), id=String(i+1);
+            const x=Math.max(0,Math.round(r.left-rect.left)), y=Math.max(0,Math.round(r.top-rect.top));
+            const size={x,y,w:Math.round(r.width),h:Math.round(r.height)};
+            w=Math.max(w,x+size.w);h=Math.max(h,y+size.h);
+            map.get(el).setAttribute(key,id);
+            const name = el.id || el.classList[0] || el.localName+' '+id;
+            const type = el.matches('nav')?'导航':/banner|hero|carousel/i.test(name)?'轮播图':
+                el.matches('footer')?'页脚':/scroll|track/i.test(name)?'滚动图片':
+                /news|ticker/i.test(name)?'滚动文字':el.matches('img')?'图片位':'文字';
+            return {...size,name,type,origin:{id,...size}};
+        });
+        return {page:{w:Math.ceil(w),h:Math.ceil(h)},boxes,
+            source:{key,count:nodes.length,html:'<!DOCTYPE html>\n'+doc.documentElement.outerHTML}};
+    } finally {host.remove();}
+}
+$('importPage').onclick=()=>$('pageFile').click();
+$('importFolder').onclick=()=>$('pageFolder').click();
+$('pageFolder').onchange=$('pageFile').onchange=async e=>{
+    const files=[...e.target.files];
+    const file=e.target.id==='pageFolder'
+        ? files.find(f=>/^[^/]+\/index\.html?$/i.test(f.webkitRelativePath))
+        : files.find(f=>/\.html?$/i.test(f.name));
+    e.target.value='';
+    if(!file)return msg('请选择一个 HTML，可同时选择配套 CSS 和图片',true);
+    try {
+        const sizes=new Map(), sheets=[];
+        const raw=await file.text();
+        const used=new Set([...raw.matchAll(/(?:src|href)\s*=\s*["']([^"'?#]+)["'?#]/gi)].map(m=>m[1].replace(/^\.\//,'')));
+        for (const item of files) {
+            if(item.webkitRelativePath && !used.has(item.webkitRelativePath.split('/').slice(1).join('/')))continue;
+            if(item.type.startsWith('image/')){
+                try{
+                    const img=await createImageBitmap(item);
+                    sizes.set(item.name,{width:img.width,height:img.height});
+                    img.close();
+                }catch{}
+            }else if(item.name.endsWith('.css'))sheets.push(await item.text());
+        }
+        if(file.size>800000)throw Error('网页过大，请先外链大型资源');
+        const plan=splitPage(raw,sizes,sheets);
+        if(JSON.stringify(plan).length>200000)throw Error('网页超过布局保存限制，请先外链大型资源');
+        const bad=applySpec(plan);
+        msg(bad || '已划分 '+plan.boxes.length+' 个区域。保存布局后在原目录另存 HTML，保留原脚本。',!!bad);
+    } catch(err){msg('导入失败：'+err.message,true);}
+};
+
 async function save() {
     const bad = commitInputs();
     if (bad) return msg('保存已取消：' + bad, true);
@@ -1422,6 +1522,7 @@ $('btnAiUse').addEventListener('click', aiUse);
 $('btnAiDrop').addEventListener('click', aiDrop);
 $('btnExport').addEventListener('click', exportJson);
 $('btnClear').addEventListener('click', () => {
+    S.source = null;
     S.boxes = [];
     S.sel = null;
     S.picks = [];

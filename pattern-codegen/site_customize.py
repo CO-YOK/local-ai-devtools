@@ -13,6 +13,8 @@ import base64
 import html as html_lib
 import json
 import os
+import tempfile
+from html.parser import HTMLParser
 import re
 import time
 import hashlib
@@ -69,7 +71,7 @@ def _strip_query(src):
 
 
 def _attr(tag, name):
-    m = re.search(r'\b' + re.escape(name) + r'\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', tag, re.I)
+    m = re.search(r'(?<![\w:-])' + re.escape(name) + r'\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', tag, re.I)
     if not m:
         return ""
     return m.group(1) if m.group(1) is not None else (m.group(2) if m.group(2) is not None else (m.group(3) or ""))
@@ -77,7 +79,7 @@ def _attr(tag, name):
 
 def _replace_attr(tag, name, value):
     """只替换一个属性值，保留标签里其它属性与顺序。"""
-    pat = re.compile(r'(\b' + re.escape(name) + r'\s*=\s*)(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', re.I)
+    pat = re.compile(r'((?<![\w:-])' + re.escape(name) + r'\s*=\s*)(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', re.I)
     return pat.sub(lambda m: m.group(1) + '"' + _esc(value) + '"', tag, count=1)
 
 
@@ -86,6 +88,8 @@ def _replace_attr(tag, name, value):
 # ---------------------------------------------------------------------------
 
 def _is_logo_img_tag(tag):
+    if re.search(r'logo|标志|标识', _attr(tag,"alt")+" "+_attr(tag,"id"), re.I):
+        return True
     classes = (_attr(tag, "class") or "").split()
     if any("logo" in c.lower() for c in classes):
         return True
@@ -220,6 +224,34 @@ def install_replaced_logo(source_path, html, site_path):
     return web
 
 
+class _SlideParser(HTMLParser):
+    """按图片在源码中的位置替换，避免影响相同路径的正文配图。"""
+    def __init__(self, html):
+        super().__init__()
+        self.offsets = [0] + [m.end() for m in re.finditer("\n", html)]
+        self.scopes = []
+        self.images = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in {"div", "section", "ul", "figure", "aside", "header", "main"}:
+            names = "%s %s" % (attrs.get("class",""), attrs.get("id",""))
+            if re.search(r'\b(?:hero|carousel|banner|slider|slides|swiper)\b', names, re.I):
+                self.scopes.append(tag)
+            elif self.scopes:
+                self.scopes.append(tag)
+        if self.scopes and tag == "img" and "src" in attrs and ":src" not in attrs and "v-bind:src" not in attrs:
+            line,col = self.getpos()
+            raw = self.get_starttag_text()
+            if not _is_logo_img_tag(raw):
+                self.images.append((self.offsets[line-1]+col,raw))
+
+    def handle_endtag(self, tag):
+        if self.scopes and self.scopes[-1] == tag:
+            self.scopes.pop()
+
+
 def count_carousel_slots(html):
     """返回 ('classic'|'modern'|'', 当前可替换的轮播位数)。"""
     if re.search(r'<div\b[^>]*\bclass="[^"]*\bc-slides\b', html or "", re.I):
@@ -227,7 +259,8 @@ def count_carousel_slots(html):
     if re.search(r'<div\b[^>]*\bclass="[^"]*\bhero\b[^"]*"[^>]*\bid="hero"', html or "", re.I) or \
             re.search(r'<article\b[^>]*\bclass="[^"]*\bhero-slide\b', html or "", re.I):
         return "modern", len(re.findall(r'<article\b[^>]*\bclass="[^"]*\bhero-slide\b[^"]*"[^>]*>', html, re.I))
-    return "", 0
+    images = _SlideParser(html or "").images
+    return ("inline", len(images)) if images else ("", 0)
 
 
 def max_carousel_files(html):
@@ -240,6 +273,8 @@ def get_carousel_srcs(html):
     """读取当前轮播图 src 列表（去掉查询串）。"""
     out = []
     kind, _ = count_carousel_slots(html)
+    if kind == "inline":
+        return [_strip_query(_attr(tag,"src")) for _,tag in _SlideParser(html).images]
     if kind == "classic":
         m = re.search(r'<div\b[^>]*\bclass="[^"]*\bc-slides\b[^"]*"[^>]*>(.*?)</div>\s*<button\b[^>]*\bc-arrow\b',
                       html, re.I | re.S)
@@ -365,6 +400,11 @@ def replace_carousel_images(html, srcs):
         raise ValueError("当前页面没有找到可更换的轮播图")
     if kind == "classic":
         return _replace_classic_carousel(html, srcs), len(srcs)
+    if kind == "inline":
+        changes = list(zip(_SlideParser(html).images, srcs))
+        for (start, tag), src in reversed(changes):
+            html = html[:start] + _replace_attr(tag,"src",src) + html[start+len(tag):]
+        return html, len(changes)
     out = _replace_modern_carousel(html, srcs)
     used = min(len(srcs), count_carousel_slots(html)[1])
     return out, used
@@ -405,7 +445,13 @@ def _all_param_override(html):
         return {}
 
 
+_ARROW_TIMER = re.compile(r"(setInterval\(\s*\(\)\s*=>\s*\{?[^{};]{0,120}?\b(?:show|next|slide)\([^;{}]*?\)\s*;?\s*}?\s*,\s*)(\d+)(\s*\))")
+
+
 def get_carousel_interval_ms(html):
+    arrow = _ARROW_TIMER.search(html or "")
+    if arrow:
+        return int(arrow[2])
     m = re.search(r'\bDURATION\s*=\s*(\d+)\s*;', html or "")
     if m:
         return int(m.group(1))
@@ -421,6 +467,8 @@ def set_carousel_interval_ms(html, ms):
     old = get_carousel_interval_ms(html)
     if old is None:
         raise ValueError("当前页面没有找到轮播图自动切换定时器")
+    if _ARROW_TIMER.search(html):
+        return _ARROW_TIMER.sub(lambda m:m[1]+str(ms)+m[3],html,count=1),old
     out, n = re.subn(r'(\bDURATION\s*=\s*)\d+(\s*;)', lambda m: m.group(1) + str(ms) + m.group(2), html)
     if n == 0:
         out, n = re.subn(
@@ -753,18 +801,27 @@ def apply_site_params(html, raw_params):
         out, _ok = _replace_block_inner(
             out, r'<p\b[^>]*\bclass="[^"]*\b(?:footer-note|c-note)\b[^"]*"[^>]*>.*?</p\s*>',
             params["footer_note"])
-    timed = False
     if "carousel_seconds" in params:
         out, _old = set_carousel_interval_ms(out, int(round(float(params["carousel_seconds"]) * 1000)))
-        timed = True
     style_keys = [k for k in values if k in PARAM_KEYS
                   and k != "carousel_seconds" and k not in TEXT_KEYS]
-    if style_keys and not (classic or modern):
-        if timed:
-            # 只要求改轮播时间时，不碰模板样式
-            return out
-        raise ValueError("当前页面没有可识别的模板样式参数（轮播时间仍可修改）")
-    css = _build_param_style(values, classic, modern)
+    if classic or modern:
+        css = _build_param_style(values, classic, modern)
+    else:
+        rules = {
+            "bg_color":"body{background:%s!important}",
+            "text_color":"body{color:%s!important}",
+            "theme_color":":root{--primary:%s!important}a,button{color:var(--primary)!important}",
+            "container_width":".wrap,.container,.page{max-width:%spx!important;margin-inline:auto}",
+            "body_font_size":"body{font-size:%spx!important}",
+            "nav_font_size":"nav a,.nav a{font-size:%spx!important}",
+            "nav_bg_color":"nav,.nav{background:%s!important}",
+            "hover_color":"nav a:hover,.nav a:hover{color:%s!important}",
+            "footer_bg_color":"footer,.footer{background:%s!important}",
+            "carousel_height":".hero,.banner,.carousel,.slider{height:%spx!important}",
+            "scroll_seconds":".track,.ticker,.news span{animation-duration:%ss!important}",
+        }
+        css = "\n".join(rules[k] % values[k] for k in style_keys if k in rules)
     if not css:
         return out
     marker_values = {k: values[k] for k in PARAM_KEYS if k in values and values[k] not in (None, "")}
@@ -838,6 +895,12 @@ def audit_offline_page(site_path):
     if not html:
         html = raw.decode("utf-8", errors="replace")
     lines, passed, warns = [], 0, 0
+    blanks = sum(1 for tag in re.findall(r"<img\b[^>]*>", html, re.I)
+                 if not _attr(tag,"src") and not re.search(r":src\s*=",tag))
+    placeholders = len(re.findall(r"""class=["']ph(?:\s|["'])""", html))
+    if blanks or placeholders:
+        warns += 1
+        lines.append("✗ 图片未完成：%d 个空路径，%d 个占位块" % (blanks, placeholders))
     refs, remote = [], []
     for m in re.finditer(r'\b(?:src|href)\s*=\s*["\']([^"\']+)["\']|url\(\s*["\']?([^"\')]+)', html, re.I):
         url = html_lib.unescape(m.group(1) or m.group(2) or "").strip()
@@ -860,6 +923,7 @@ def audit_offline_page(site_path):
             continue
         fp = os.path.normpath(os.path.join(base, part))
         if not (fp == base or fp.startswith(base + os.sep)):
+            missing.append(url)
             continue
         if not os.path.exists(fp):
             missing.append(url)
@@ -888,7 +952,15 @@ def audit_offline_page(site_path):
         has_dots = bool(re.search(r'class="[^"]*(?:c-dots|hero-dots)', html))
         timed = get_carousel_interval_ms(html) is not None
         sub = slots > 0 and has_arrow and has_dots and timed
-        if sub:
+        from assist import carousel_evidence
+        method, _ = carousel_evidence(html)
+        if slots >= 2 and method:
+            passed += 1
+            lines.append(f"✓ 轮播：{slots} 张图片，检测到 {method} 切换逻辑，请预览验证")
+        elif kind == "inline" and slots >= 2 and timed:
+            passed += 1
+            lines.append("✓ 发现 %d 张轮播图和定时器，请预览检查实际切换" % slots)
+        elif sub:
             passed += 1
             lines.append("✓ 轮播功能：%d 张、左右切换、圆点指示、自动切换（%s 秒）" % (
                 slots, ("%.2f" % (get_carousel_interval_ms(html) / 1000.0)).rstrip("0").rstrip(".")))
@@ -909,9 +981,22 @@ def audit_offline_page(site_path):
     return passed, lines
 
 
-def export_site_bundle(site_path, output_path):
-    """把当前网站打包成可离线打开的 ZIP（只含 HTML/CSS/JS/图片/字体）。
-    不含 ai浮窗备份、PSD、作业文档等大文件；返回 (打包文件数, 压缩包字节数)。"""
+def audit_site_pages(site_path):
+    base = os.path.dirname(os.path.abspath(site_path))
+    pages = [site_path] + [os.path.join(base, name) for name in sorted(os.listdir(base))
+        if name.lower().endswith((".html",".htm")) and name != os.path.basename(site_path)
+        and os.path.isfile(os.path.join(base,name))]
+    total, report = 0, []
+    for page in pages:
+        count, lines = audit_offline_page(page)
+        total += count
+        report.append("【%s】" % os.path.basename(page))
+        report.extend(lines)
+    return total, report
+
+
+def export_site_bundle(site_path, output_path, *, submission=False):
+    """默认只打包网站资源。作业模式额外保留根目录 Logo PSD 和答题卡。"""
     site = os.path.abspath(str(site_path or ""))
     base = os.path.dirname(site)
     if not site or not os.path.isfile(site):
@@ -927,19 +1012,33 @@ def export_site_bundle(site_path, output_path):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in skip_dirs]
         for name in sorted(filenames):
             fp = os.path.abspath(os.path.join(dirpath, name))
+            if name.startswith(".") or name.lower() in {"boxes.json","内容.json"} or os.path.islink(fp):
+                continue
+            if submission and dirpath == base and name.lower() in {"logo.psd","答题卡.doc","答题卡.docx"}:
+                files.append(fp)
+                continue
             if fp == out or os.path.splitext(name)[1].lower() not in allowed:
                 continue
             try:
                 if os.path.getsize(fp) > 60 * 1024 * 1024:
-                    continue
-            except OSError:
-                continue
+                    raise ValueError("网页资源超过 60 MB，请检查：" + name)
+            except OSError as exc:
+                raise ValueError("无法读取站点资源：" + name) from exc
             files.append(fp)
     if site not in files:
         files.insert(0, site)
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-        for fp in files:
-            arc = os.path.relpath(fp, base).replace(os.sep, "/")
-            zf.write(fp, arc)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out),suffix=".tmp")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            for fp in files:
+                zf.write(fp, os.path.relpath(fp, base).replace(os.sep, "/"))
+        with zipfile.ZipFile(tmp) as zf:
+            if zf.testzip():
+                raise ValueError("压缩包校验失败")
+        os.replace(tmp,out)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return len(files), os.path.getsize(out)

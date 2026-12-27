@@ -6,7 +6,7 @@
   VERSION.txt / META.json / 合并说明.md / merge_tool.py / manifest.json
   ours/files/<rel>   本机全部工程文件（不含 ai/model、ai/py312*、缓存/日志/备份、每机配置）
   base/files/<rel>   基线 2026-12-20.6 文件树（取自 pattern-codegen-portable-20261220.zip，同样剔除）
-产出：G:\\Tools\\pattern-codegen-merge-<版本>.zip
+产出到项目父目录的 pattern-codegen-merge-<版本>.zip，可通过 PCG_BASE_ZIP 指定基线包。
 
 跑法：ai\\py312\\python.exe tools\\make_merge_pack.py
 """
@@ -18,8 +18,8 @@ import os
 import sys
 import zipfile
 
-SRC = r"G:\Tools\pattern-codegen"
-PORTABLE = r"G:\Tools\pattern-codegen-portable-20261220.zip"
+SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORTABLE = os.environ.get("PCG_BASE_ZIP", os.path.join(os.path.dirname(SRC),"pattern-codegen-portable-20261220.zip"))
 BASE_SOURCE = "pattern-codegen-portable-20261220.zip"
 TOOLS = os.path.join(SRC, "tools")
 MERGE_TOOL = os.path.join(TOOLS, "pc_merge_tool.py")

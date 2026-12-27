@@ -87,11 +87,26 @@ def check(folder, with_file):
                 for expanded in (True, False):
                     more.invoke()
                     root.update_idletasks()
+                    assert buttons["重启后端"].winfo_ismapped()
                     for label in ("替换 Logo", "导出成品", "联网设置", "新话题"):
                         tool = buttons[label]
                         assert bool(tool.winfo_ismapped()) == expanded
                         if expanded:
                             assert tool.winfo_x() + tool.winfo_width() <= tool.master.winfo_width()
+                buttons["查找"].invoke()
+                root.update_idletasks()
+                entry = next(w for w in widgets(root) if isinstance(w,tk.Entry)
+                             and any(isinstance(b,tk.Button) and b.cget("text")=="下一处" for b in w.master.winfo_children()))
+                preview = next(w for w in widgets(root) if isinstance(w,tk.Text) and "hit" in w.tag_names())
+                preview.configure(state="normal")
+                preview.delete("1.0","end")
+                preview.insert("1.0","first\n目标\nlast")
+                preview.configure(state="disabled")
+                for value, pos in (("目标","2.0"),(":3","3.0")):
+                    entry.delete(0,"end")
+                    entry.insert(0,value)
+                    buttons["下一处"].invoke()
+                    assert str(preview.tag_ranges("hit")[0])==pos
                 source = 'const s = "/* 原样 */";\n// http://ok\n'
                 with patch.object(tk.Text, "get", return_value=source), \
                      patch.object(root, "clipboard_clear"), patch.object(root, "clipboard_append") as copy:
@@ -110,7 +125,30 @@ def check(folder, with_file):
         check_assets(folder, main.__globals__)
 
 
+def check_restart():
+    fn = runpy.run_path(str(Path(__file__).with_name("ai浮窗.pyw")))["ensure_backend"]
+    from unittest.mock import Mock
+    for sequence, allowed, launches in [
+        (["ready","ready","off","loading","ready"], True, 1),
+        (["off","ready"], True, 1),
+        (["ready"], False, 0),
+        (["ready"]*25, True, 0),
+    ]:
+        start = Mock(return_value=True)
+        stop = Mock(return_value=(allowed,"正在生成"))
+        health = Mock(side_effect=[(s=="ready",s) for s in sequence])
+        with patch.dict(fn.__globals__,server_up=health,try_start_server=start,ask_shutdown=stop), patch("time.sleep"):
+            try:
+                fn(True)
+                assert launches
+            except RuntimeError:
+                assert not launches
+            assert start.call_count == launches
+            assert stop.call_count == int(sequence[0]!="off")
+
+
 def check_offline():
+    check_restart()
     # 独立子进程运行。离线引擎会注册进程级网络限制。
     import offline_app as app
     app.r.withdraw()

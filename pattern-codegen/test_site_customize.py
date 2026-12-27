@@ -140,6 +140,25 @@ names = zipfile.ZipFile(zp).namelist()
 ck("导出成品包含网页和图片、不含作业文档/PSD",
    "index.html" in names and "images/a.png" in names and "答题卡.doc" not in names
    and "images/x.psd" not in names and count == 2 and size > 0, names)
+generic = ('<html><head><title>页面</title></head><body><img alt="品牌Logo" src="old.png">'
+           '<div class="hero"><img src="a.jpg"><img src="b.jpg"></div><img src="a.jpg">'
+           '<script>setInterval(()=>{if(playing)show((current+1)%slides.length)},4000)</script></body></html>')
+changed, n = sc.replace_logo_sources(generic, "logo.png")
+ck("从 alt 找到标识",n==1 and 'src="logo.png"' in changed)
+changed, n = sc.replace_carousel_images(changed, ["new.jpg"])
+ck("只换横幅内指定图片",n==1 and changed.count('src="a.jpg"')==1 and sc.get_carousel_srcs(changed)==["new.jpg","b.jpg"])
+changed = sc.apply_site_params(changed,dict(carousel_seconds=3,hover_color="red"))
+ck("普通网页参数",sc.get_carousel_interval_ms(changed)==3000 and "nav a:hover" in changed)
+with open(os.path.join(td,"model.html"),"w",encoding="utf8") as f:
+    f.write('<img class="ph" src="">')
+with open(os.path.join(td,"logo.psd"),"wb") as f:
+    f.write(b"psd")
+with open(os.path.join(td,"boxes.json"),"w") as f:
+    f.write("{}")
+ck("自检发现内页空图",any("空路径" in x for x in sc.audit_site_pages(os.path.join(td,"index.html"))[1]))
+sc.export_site_bundle(os.path.join(td,"index.html"),zp,submission=True)
+with zipfile.ZipFile(zp) as z:
+    ck("作业包收录答题卡和 PSD，排除编辑器数据",{"答题卡.doc","logo.psd"}<=set(z.namelist()) and "boxes.json" not in z.namelist())
 shutil.rmtree(_tmp_root, ignore_errors=True)
 
 print("=== %s ===" % ("全部通过" if not nfail else "%d 条失败" % nfail))

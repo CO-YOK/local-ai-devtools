@@ -27,12 +27,6 @@ function resolveToolDir() {
     candidates.push(root);
     candidates.push(path.join(root, 'pattern-codegen'));
   }
-  candidates.push("D:\\AIC语言\\pattern-codegen-portable-20261202\\pattern-codegen");
-  candidates.push("G:\\Tools\\pattern-codegen");
-  const home = os.homedir();
-  candidates.push(path.join(home, 'pattern-codegen'));
-  candidates.push(path.join(home, 'Desktop', 'pattern-codegen'));
-  candidates.push(path.join(home, 'Documents', 'pattern-codegen'));
   for (const dir of candidates) {
     if (looksLikeToolDir(dir)) return dir;
   }

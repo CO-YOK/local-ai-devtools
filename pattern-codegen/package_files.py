@@ -17,6 +17,7 @@ APP_FILES = [
     "启动.bat", "启动浮窗.bat", "启动离线AI.bat", "启动后端.py",
     "README.txt", "VERSION.txt", "docs/接入规范.md", "docs/使用说明.md",
     "docs/操作教程.md", "docs/迁移部署文档.md", "docs/复习题速查.txt", "docs/联网增强与网页定制.md",
+    "docs/网页生成与回填.md",
     "assist.py", "c_repair.py", "runtime_settings.py", "vue_assets.py",
     "site_template.py", "industry_templates.py", "vue3_template.py",
     "dot_position.py", "logo_assets.py", "online_enhance.py", "qa_memory.py", "site_customize.py",

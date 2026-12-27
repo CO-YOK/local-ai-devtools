@@ -16,22 +16,22 @@ function cfg() {
 }
 
 function toolDir() {
-    return String(cfg().get('toolDir') || '');
+    return String(cfg().get('toolDir') || process.env.AI_FLOATER_TOOL_DIR || path.resolve(__dirname, '../..'));
 }
 
 function aiServer() {
     return String(cfg().get('aiServer') || 'http://127.0.0.1:9431');
 }
 
-function storedDir() {
-    return String(cfg().get('dir') || '');
-}
-
-async function rememberDir(dir) {
-    if (!dir || dir === storedDir()) return;
-    try {
-        await cfg().update('dir', dir, vscode.ConfigurationTarget.Global);
-    } catch (e) { /* 写不进设置不影响用 */ }
+function activeSiteDir() {
+    const editor = vscode.window.activeTextEditor;
+    const uri = editor && editor.document.uri;
+    if (uri && uri.scheme === 'file' && /(?:\.html?|[\\/]boxes\.json)$/i.test(uri.fsPath))
+        return path.dirname(uri.fsPath);
+    const roots = vscode.workspace.workspaceFolders || [];
+    if (roots.length === 1 && roots[0].uri.scheme === 'file' &&
+        fs.existsSync(path.join(roots[0].uri.fsPath, 'index.html'))) return roots[0].uri.fsPath;
+    return '';
 }
 
 function makeNonce() {
@@ -54,8 +54,7 @@ function openPanel(dir) {
     if (panel) {
         panel.reveal(vscode.ViewColumn.Active);
         if (dir) {
-            panel.webview.postMessage({ type: 'setDir', dir: dir });
-            rememberDir(dir);
+            panel.webview.postMessage({ type: 'setDir', dir: dir, checkLayout: true });
         }
         return;
     }
@@ -82,7 +81,6 @@ function openPanel(dir) {
         specWaiters.clear();
     });
     panel = p;
-    if (dir) rememberDir(dir);
 }
 
 async function onMessage(m, owner) {
@@ -100,6 +98,9 @@ async function onMessage(m, owner) {
                 data = await callAi(JSON.parse(m.body || '{}'));
             } else {
                 data = host.handleApi(m.url, m.method, m.body);
+                if (route === '/api/boxspec' && m.method === 'POST' && data.ok) {
+                    vscode.window.showInformationMessage('已保存 ' + data.count + ' 个区域到 ' + data.path);
+                }
             }
             if (panel !== owner) return;
             owner.webview.postMessage({ type: 'fetchResult', id: m.id, data: data });
@@ -169,7 +170,7 @@ async function callAi(req) {
 }
 
 async function saveBlob(m) {
-    const dir = storedDir();
+    const dir = activeSiteDir();
     const base = dir || (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0]
         ? vscode.workspace.workspaceFolders[0].uri.fsPath : os.tmpdir());
     const target = await vscode.window.showSaveDialog({
@@ -195,7 +196,6 @@ async function pickDir() {
     });
     if (!picked || !picked.length) return '';
     const dir = picked[0].fsPath;
-    await rememberDir(dir);
     if (panel) panel.webview.postMessage({ type: 'setDir', dir: dir });
     return dir;
 }
@@ -211,10 +211,10 @@ async function currentSpec() {
             vscode.window.showErrorMessage('导出已取消：' + r.error);
             return null;
         }
-        if (r.dir) await rememberDir(r.dir);
-        return { spec: r.spec, dir: r.dir || storedDir() };
+        return { spec: r.spec, dir: r.dir || activeSiteDir() };
     }
-    const dir = storedDir();
+    const dir = activeSiteDir() || await pickDir();
+    if (!dir) return null;
     const j = host.loadBoxspec(dir);
     if (!j.ok) {
         vscode.window.showErrorMessage('读不到盒模型：' + j.reason);
@@ -234,13 +234,13 @@ async function exportHtml() {
         vscode.window.showErrorMessage('盒模型内容格式不对');
         return;
     }
-    const pick = await vscode.window.showQuickPick([
+    const pick = got.spec.source ? {value:"html"} : await vscode.window.showQuickPick([
         { label: 'HTML', value: 'html', description: '单文件网页' },
         { label: 'Vue', value: 'vue', description: 'Vue 2 写法，会带上运行库文件' }
     ], { placeHolder: '导出成哪种' });
     if (!pick) return;
     const topic = String(got.spec.requirement || '').slice(0,8000);
-    const dir = got.dir || storedDir() || '';
+    const dir = got.dir || activeSiteDir() || '';
     const target = await vscode.window.showSaveDialog({
         defaultUri: vscode.Uri.file(path.join(dir || (vscode.workspace.workspaceFolders
             && vscode.workspace.workspaceFolders[0] ? vscode.workspace.workspaceFolders[0].uri.fsPath : ''),
@@ -276,6 +276,7 @@ async function exportHtml() {
     const doc = await vscode.workspace.openTextDocument(target);
     await vscode.window.showTextDocument(doc);
     vscode.window.showInformationMessage('已导出 ' + target.fsPath
+        + (got.spec.source ? ' · 原页回填' : '') + ' · 参考 ' + (r.refs || []).length + ' 项'
         + (copied.length ? '；另拷了 ' + copied.join('、') : ''));
 }
 
@@ -299,9 +300,10 @@ async function startBackendCommand() {
 }
 
 async function openCommand(uri) {
-    let dir = dirFromUri(uri) || storedDir();
+    let dir = dirFromUri(uri) || activeSiteDir();
+    if (!dir && panel) return openPanel("");
     if (!dir) dir = await pickDir();
-    openPanel(dir);
+    if (dir) openPanel(dir);
 }
 
 function activate(context) {

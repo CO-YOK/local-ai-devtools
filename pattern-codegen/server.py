@@ -22,7 +22,7 @@ from runtime_settings import read_runtime, _DEFAULT_RUNTIME, DEFAULT_PORT
 from model_provider import create_provider, free_ram_mb, _Stop
 from feature_registry import MODES, MAX_NEW, WEBISH, FENCE_LANG, IMAGE_EXTS
 from generation_prompts import PROMPTS
-from site_plan import SitePlan
+from site_plan import SitePlan, prepare_reference, apply_methods
 from topic_source import FORM_BLANK, FORM_FILL, FORM_FIX, FORM_MARK, FORM_NOTE, SRC_HEAD, with_src
 
 try:
@@ -572,7 +572,6 @@ CHECKS = [
     ("web", r"一级标题|标题显示|<h1|大标题|一个标题", r"<h1", "一级标题 <h1>"),
     ("web", r"一段文字|段落|正文中.{0,6}文字|一句话", r"<p\b", "段落 <p>"),
     ("web", r"表单|输入框|下拉框|复选框", r"<form|<input|<select|<textarea", "表单元素 <form>/<input>"),
-    ("web", r"轮播图|轮播|幻灯片|走马灯", r"setInterval|setTimeout|@keyframes|animation", "轮播自动切换逻辑"),
     ("web", r"滚动文字|文字滚动|跑马灯", r"@keyframes|animation|setInterval|requestAnimationFrame", "滚动文字动画"),
     ("web", r"LOGO|网站标志", r"<img|imgph|logo", "LOGO 区域"),
     ("plain", r"表格", r"<table", "表格 <table>"),
@@ -604,7 +603,6 @@ CHECKS = [
     ("web", r"空链接|网站首页", r"href\s*=\s*[\"']#[\"']", "空链接（href=\"#\"）"),
     ("web", r"刷新当前|当前页刷新|刷新本页",
      r"href\s*=\s*[\"'][\"']|location\.reload", "刷新当前页（href=\"\"）"),
-    ("web", r"轮播|幻灯片|自动切换图片", r"setInterval|setTimeout", "轮播定时器（setInterval）"),
     ("web", r"滚动文字|滚动图片|跑马灯|滚动公告",
      r"marquee|@keyframes|animation\s*:", "滚动效果（marquee 或 @keyframes）"),
     ("web", r"版权|页脚版权", r"版权|copyright", "版权声明"),
@@ -1899,6 +1897,8 @@ def check_code(mode, topic, code):
         if (re.search(r"\bf(?:max|min)\s*\(", code)
                 or re.search(r"\b(?:max|min)\s*=", code)) and not re.search("最大|最小|最值", topic):
             miss.append("生成警告：求和题出现最值函数，请核对累加逻辑")
+    if _mode_key(mode) == "web" and re.search("轮播|幻灯片|自动切换图片|走马灯", topic) and not assist.carousel_evidence(code)[0]:
+        miss.append("轮播自动切换逻辑")
     for k, pat, need, label in CHECKS:
         if label.startswith("刷新当前页") and "model.html" in topic.lower():
             from site_template import exam_links
@@ -2087,9 +2087,6 @@ MISS_ADD = {
     "新窗口打开（target=\"_blank\"）": "- 新窗口：<a href=\"gsjj.html\" target=\"_blank\">公司简介</a>",
     "空链接（href=\"#\"）": "- 空链接：<a href=\"#\">网站首页</a>",
     "刷新当前页（href=\"\"）": "- 刷新当前页：<a href=\"\">联系我们</a>",
-    "轮播定时器（setInterval）":
-        "- 轮播：<img id=\"banner\" src=\"images/banner1.jpg\">，"
-        "setInterval(function(){ i=(i+1)%3; banner.src='images/banner'+(i+1)+'.jpg'; }, 2000);",
     "滚动效果（marquee 或 @keyframes）":
         "- 滚动文字：<marquee behavior=\"scroll\">公告内容</marquee>；滚动图片用 @keyframes 动画",
     "版权声明": "- 版权声明写进 <footer>：<p>版权所有 © 公司名称</p>",
@@ -2253,10 +2250,20 @@ def web_references(plan):
         return []
 
 
-def attach_site_plan(result, text, *, assembled=False):
-    plan = SitePlan.parse(text)
-    if assembled:
-        result["refs"] = web_references(plan)
+def attach_site_plan(result, text, prepared=None):
+    if prepared:
+        plan, result["refs"] = prepared
+    else:
+        plan = SitePlan.parse(text)
+    if prepared and result.get("ok"):
+        # 对已有实现只做覆盖性检查，不能为匹配案例强行切换 Vue 版本。
+        checks = {"binding": r"\bv-model\b", "computed": r"\bcomputed\s*[:(]",
+                  "watch": r"\bwatch\s*[:(]"}
+        if "vue" in result["code"].lower():
+            for ref in result["refs"]:
+                pattern = checks.get(ref.get("module"))
+                if pattern and not re.search(pattern, result["code"]):
+                    result["misses"].append("参考核对：" + ref["points"][0])
     result["site_plan"] = {
         "labels": plan.labels, "links": plan.links, "modules": plan.modules,
         "sources": {h["module"]: h["id"] for h in result.get("refs", []) if "module" in h},
@@ -2455,9 +2462,9 @@ def build_prompt(mode, text, assets=None):
     if mode in SITE_MODES:
         refs = web_references(SitePlan.parse(search_text))
         kb_txt = bank_txt = ""
-        if refs:
+        if any(h["points"] for h in refs):
             bank_txt = "\n\n可选实现方法（题面要求优先）：\n" + "\n".join(
-                "- " + h["points"][0] for h in refs)
+                "- " + h["points"][0] for h in refs if h["points"])
     else:
         refs = collect_refs(mode, search_text)
         kb_txt, bank_txt = refs_block(refs, mode, search_text)
@@ -2921,10 +2928,10 @@ def _qa_drill_result(text, emit=None):
     Deliberately uses lookup_drill's exact matching. A bare underscore is not
     enough to infer which answer belongs in a blank.
     """
-    from review_exercises import lookup_drill
+    from review_exercises import lookup_drill, web_recipe
     query = re.sub(r"^截图题目识别（[^）]*）：\s*", "", text or "", count=1).strip()
     query = re.sub(r"(?m)^\[\d+\s*,\s*\d+\s+\d+x\d+\]\s*", "", query).strip()
-    answer = lookup_drill(query)
+    answer = lookup_drill(query) or web_recipe(query)
     if not answer:
         return None
     if emit is not None:
@@ -2968,11 +2975,20 @@ if {spec.renderer for spec in MODES.values() if spec.renderer} != TEMPLATE_RENDE
 
 
 def do_generate(mode, text, files=None, auto_retry=True, names=None, base=None, mockup=None,
-                boxspec=None, stack=None, assets=None, *, emit=None):
+                boxspec=None, stack=None, assets=None, *, emit=None, style=None):
     """模板、固定答案、拼装、题库及重试共用一条路径。只有模型推理区分流式与同步。"""
+    allow_assembly = mode == "web" and style != "css"
+    if MODES[mode].renderer or allow_assembly:
+        query = assembler.topic_only(text) if assembler is not None else text
+        if mode == "vuedemo":
+            query += " Vue 双向绑定 计算属性 监听器"
+        use_refs = REFS.get() and retrieval and not (isinstance(boxspec, dict) and boxspec.get("refs") is False)
+        prepared = prepare_reference(query, retrieval.search if use_refs else None, boxspec)
     if MODES[mode].renderer:
         build = TEMPLATE_RENDERERS[MODES[mode].renderer]
-        result = attach_site_plan(build(text, files, assets), text, assembled=True)
+        result = attach_site_plan(build(text, files, assets), text, prepared)
+        result["code"] = apply_methods(result["code"], prepared[1], text)
+        LAST_WEB["code"] = result["code"]
         if emit is not None:
             emit(result["code"])
         return result
@@ -2981,17 +2997,25 @@ def do_generate(mode, text, files=None, auto_retry=True, names=None, base=None, 
         if emit is not None:
             emit(literal)
         return finish(mode, text, literal, 0, False, [])
-    if assembler is not None:
+    if allow_assembly and assembler is not None:
         built, used = assembler.try_build(mode, text, names, base=base, mockup=mockup,
                                           boxspec=boxspec, stack=stack)
         if built:
+            if isinstance(boxspec, dict) and boxspec.get("source"):
+                if emit is not None:
+                    emit(built)
+                misses = check_only(mode, text, built, files, names, assets=assets)[0]
+                result = _template_result(mode, "盒模型原页回填", built,
+                    ["保留导入页面的 DOM 与脚本，参考仅用于核对。"], assets, files, time.time(), misses)
+                return attach_site_plan(result, text, prepared)
+            built = apply_methods(built, prepared[1], text)
             ensure_box_runtime(boxspec, used)
             if emit is not None:
                 emit(built)
             result = finish(mode, text, built, 0, False, [],
                             names=names if names is not None else used, files=files, assets=assets)
             result["model"] = _build_label()
-            return attach_site_plan(result, assembler.topic_only(text), assembled=True)
+            return attach_site_plan(result, text, prepared)
     if mode == "qa":
         result = _qa_drill_result(text, emit)
         if result:
@@ -3125,9 +3149,9 @@ def do_rewrite(mode, text, code, target, instruction="", files=None, names=None,
 
 
 def do_generate_stream(mode, text, emit, files=None, auto_retry=True, names=None, base=None, mockup=None,
-                         boxspec=None, stack=None, assets=None):
+                         boxspec=None, stack=None, assets=None, *, style=None):
     return do_generate(mode, text, files, auto_retry, names, base, mockup, boxspec, stack, assets,
-                       emit=emit)
+                       emit=emit, style=style)
 
 
 def inline_preview_files(code, files):
@@ -3245,7 +3269,7 @@ def preview_page():
     刷新 meta 只注入在这个预览通道里, 回写到用户文件的代码不带它。"""
     meta = '<meta http-equiv="refresh" content="2">'
     code = inline_preview_files(LAST_WEB["code"], LAST_WEB.get("files") or {})
-    if LAST_WEB.get("mode") in TEMPLATE_RENDERERS:
+    if LAST_WEB.get("mode") in TEMPLATE_RENDERERS or assist.carousel_evidence(code)[0]:
         meta = ""  # 模板页有轮播/表单交互，预览不自动刷新以免重置状态
     # Vue 页面正式文件引用同目录离线运行库；预览在回环服务里打开，
     # 因此只在预览副本中内联运行库，不改生成代码。
@@ -3547,7 +3571,7 @@ class Handler(BaseHTTPRequestHandler):
         self._serve_static(route)
 
     def _stream_generate(self, mode, text, files=None, names=None, base=None, mockup=None,
-                         boxspec=None, stack=None, assets=None):
+                         boxspec=None, stack=None, assets=None, *, style=None):
         """SSE: 每来一片模型原文推一条 data: {"t": ...}, 收尾推 data: {"done": {...}}。
         不发 Content-Length(HTTP/1.0 读到连接关闭为止), 客户端断开就顺手取消生成。"""
         self.send_response(200)
@@ -3573,7 +3597,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             body = do_generate_stream(mode, text, emit, files, names=names, base=base, mockup=mockup,
-                                      boxspec=boxspec, stack=stack, assets=assets)
+                                      boxspec=boxspec, stack=stack, assets=assets, style=style)
         except Exception:
             body = {"ok": False, "reason": traceback.format_exc(limit=3)[:400]}
         if alive["ok"]:
@@ -3590,7 +3614,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == "/api/shutdown":
             if _gen_lock.locked():
-                self._send_json({"ok": False, "reason": "正在生成，等这条完了再切设备"})
+                self._send_json({"ok": False, "reason": "正在生成，请完成或取消后再重启后端"})
                 return
             self._send_json({"ok": True, "bye": True})
             threading.Thread(target=self_exit, daemon=True).start()
@@ -3722,11 +3746,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         # 填空/改错卷面的骨架：浮窗把注释块下面的正文一起送上来，常规题不会并进去
         text = with_src(text, req.get("src"))
-        boxes = mode == "web" and req.get("style") == "boxes"
+        style = req.get("style")
+        boxes = mode == "web" and style == "boxes"
         if boxes and (assembler is None or not isinstance(req.get("boxspec"),dict) or not req["boxspec"].get("boxes")):
             self._send_json({"ok":False,"reason":"缺少盒模型布局"},400)
             return
-        if not boxes and not MODES[mode].renderer and AI["state"] != "ready":
+        from review_exercises import web_recipe
+        if not boxes and not MODES[mode].renderer and AI["state"] != "ready" and not (mode == "qa" and web_recipe(text)):
             self._send_json({"ok": False, "reason": "AI 还没就绪",
                              "state": AI["state"]}, 503)
             return
@@ -3752,13 +3778,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if MODES[mode].language == "html":
                 folder = os.path.abspath(base) if base and os.path.isdir(base) else ""
+                if os.path.normcase(folder) != os.path.normcase(LAST_WEB.get("dir") or ""):
+                    PREVIEW_ASSETS.clear()
+                    LAST_WEB.update(code="", assets=[], mode="", ts=0)
                 LAST_WEB.update(files=files, dir=folder, names=names or set())
             if route == "/api/generate":
                 self._send_json(do_generate(mode, text, files, names=names, base=base, mockup=mockup,
-                                            boxspec=boxspec, stack=stack, assets=assets))
+                                            boxspec=boxspec, stack=stack, assets=assets, style=style))
             else:
                 self._stream_generate(mode, text, files, names, base=base, mockup=mockup,
-                                      boxspec=boxspec, stack=stack, assets=assets)
+                                      boxspec=boxspec, stack=stack, assets=assets, style=style)
         except Exception:
             self._send_json({"ok": False, "reason": traceback.format_exc(limit=3)[:400]}, 500)
         finally:

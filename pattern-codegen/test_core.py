@@ -70,6 +70,84 @@ class TestSitePlan(unittest.TestCase):
                 server.REFS.reset(token)
 
 
+    def test_import_preserves_scripts_and_links(self):
+        import box_render
+        source = '<html><head></head><body><nav data-layout-demo="1"><a href="x.html">联系</a></nav><script>go()</script></body></html>'
+        old = dict(id="1",x=0,y=0,w=100,h=25)
+        spec = dict(source=dict(key="data-layout-demo", count=1, html=source),
+                    boxes=[dict(name="改名",type="导航",x=10,y=0,w=90,h=25,origin=old)])
+        code = box_render.build(spec)[0]
+        self.assertIn("translate:10px 0px",code)
+        self.assertIn("width:90px",code)
+        self.assertIn(source.split("<body>")[1],code)
+        self.assertEqual(server.do_generate("web","按盒模型生成网页",boxspec=spec)["code"],code)
+
+    def test_web_answers(self):
+        from review_exercises import web_recipe
+        for query, marker in (("如何实现轮播图的效果","clearInterval"),("什么是HTML","body"),
+                              ("如何实现导航均分","flex"),("怎么插入图片","alt=")):
+            text = "【问答领域：网页】"+query
+            self.assertIn(marker,web_recipe(text))
+            pieces=[]
+            result=server.do_generate_stream("qa",text,pieces.append)
+            self.assertEqual(result["code"],"".join(pieces))
+        self.assertFalse(web_recipe("如何实现轮播图并且禁止使用定时器"))
+
+    def test_carousel_and_component_styles(self):
+        import assist, box_render
+        css = ".hero img{animation:fade 4s infinite}@keyframes fade{to{opacity:0}}"
+        js = "setInterval(()=>nextSlide(),3000)"
+        for sample in (css,js):
+            self.assertTrue(assist.carousel_evidence(sample)[0])
+            self.assertNotIn("轮播自动切换逻辑",server.check_code("web","轮播图",sample))
+        self.assertIn("轮播自动切换逻辑",server.check_code("web","轮播图",css.replace("hero","ticker")))
+        html,_=box_render.build({"boxes":[dict(type="标题",name="标题",x=0,y=0,w=300,h=80)]})
+        self.assertIn(".hd {",html)
+        for rule in (".news", ".tx", ".list", ".search", ".banner", "@keyframes"):
+            self.assertNotIn(rule,html)
+        self.assertEqual(len(assist.diagnostic_groups(["脚本语法错误","轮播自动切换逻辑","样式 .a 无效"])),3)
+
+    def test_layout_is_skeleton(self):
+        spec = dict(boxes=[dict(name="轮播",type="轮播图",x=0,y=0,w=960,h=300),
+                           dict(name="内容",type="文字",x=0,y=300,w=960,h=100)])
+        for value in ("汽车展览","校园新闻"):
+            code = server.do_generate("web","按盒模型生成网页\n\n追加要求（必须做到）：\n内容："+value,
+                names={"images/banner2.jpg","images/banner3.jpg"},boxspec=spec,style="boxes")["code"]
+            self.assertIn(value,code)
+            self.assertIn("images/banner3.jpg",code)
+            self.assertIn("@keyframes cycle-",code)
+            self.assertNotIn("var groups",code)
+
+    def test_css_never_assembles(self):
+        with patch.object(server.assembler, "try_build", side_effect=AssertionError), \
+                patch.object(server, "gen_round", return_value={"ok":True,"code":"custom","refs":[]}) as model:
+            for kwargs in (dict(style="css", mockup="page.jpg"), dict(style="css")):
+                opts = dict(auto_retry=False, **kwargs)
+                self.assertEqual(server.do_generate("web",self.topic,**opts)["code"],"custom")
+                self.assertEqual(server.do_generate_stream("web",self.topic,lambda _:True,**opts)["code"],"custom")
+            self.assertEqual(model.call_count,4)
+
+
+    def test_reference_before_template(self):
+        calls=[]
+        original = server.TEMPLATE_RENDERERS["site"]
+        def render(*args):
+            calls.append("render")
+            return original(*args)
+        def search(*args,**kwargs):
+            calls.append("search")
+            return [dict(id="sample",source="bank",points=["flex:1"])]
+        token = server.REFS.set(True)
+        try:
+            with patch.dict(server.TEMPLATE_RENDERERS,site=render),patch.object(server.retrieval,"search",search):
+                result=server.do_generate("site","企业门户，导航均分")
+                self.assertEqual(calls[-1],"render")
+                self.assertIn("data-site-methods",result["code"])
+                self.assertEqual(result["site_plan"]["sources"]["navigation"],"sample")
+        finally:
+            server.REFS.reset(token)
+
+
 class TestCore(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

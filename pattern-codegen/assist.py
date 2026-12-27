@@ -54,10 +54,41 @@ RULES = (
     ('数组', '数组', r'\w+\s*\['), ('键盘输入', '键盘输入|读入|输入整数', r'\b(?:scanf_s?|getchar|fgets|cin)\b'),
     ('标准输出', '输出', r'\b(?:printf|puts|putchar|cout)\b'),
 )
+def carousel_evidence(code):
+    """返回轮播实现方式与所在行。只认匹配的动画定义或切图脚本。"""
+    code = re.sub(r"<!--.*?-->|/\*.*?\*/",lambda m:"\n"*m[0].count("\n"),code,flags=re.S)
+    names = set(re.findall(r"@(?:-webkit-)?keyframes\s+([\w-]+)",code,re.I))
+    slider = r"banner|carousel|swiper|slider?|幻灯|轮播|hero|cycle|gallery"
+    for m in re.finditer(r"([^{};]+)\{([^{}]*?)\}",code):
+        for prop in re.findall(r"animation(?:-name)?\s*:\s*([^;}]+)",m[2],re.I):
+            if names.intersection(re.findall(r"[\w-]+",prop)) and re.search(slider,m[1]+prop,re.I):
+                return "CSS",code.count("\n",0,m.start(2))+1
+    for m in re.finditer(r"\b(?:setInterval|setTimeout|requestAnimationFrame|new\s+Swiper)\s*\(",code):
+        if re.search(slider+r"|show\w*\s*\(|\.src\s*=|\.classList|translateX|next\w*\s*\(",code[m.start():m.start()+500],re.I):
+            return "JS",code.count("\n",0,m.start())+1
+    return "",None
+
+
+def diagnostic_groups(items):
+    groups = {"代码错误":[], "功能缺失或待核对":[], "优化建议":[]}
+    for item in dict.fromkeys(items):
+        if re.search("语法错误|编译错误|未声明|未定义|标签未闭合|脚本错误|SyntaxError|ReferenceError",item,re.I):
+            key = "代码错误"
+        elif item.startswith(("样式 ","建议","生成警告","提示","可优化")):
+            key = "优化建议"
+        else:
+            key = "功能缺失或待核对"
+        groups[key].append(item)
+    return {key:values for key,values in groups.items() if values}
+
+
 def checklist(topic, code):
     found = []
     for label, need, pattern in RULES:
         if re.search(need,topic,re.I):
+            if label == "轮播":
+                found.append((label,carousel_evidence(code)[1]))
+                continue
             m = re.search(pattern,code,re.I)
             found.append((label,code.count('\n',0,m.start())+1 if m else None))
     return found

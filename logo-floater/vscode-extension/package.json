@@ -56,7 +56,7 @@
       "properties": {
         "logoFloater.toolDir": {
           "type": "string",
-          "default": "G:\\Tools\\logo-floater",
+          "default": "",
           "scope": "machine",
           "markdownDescription": "Logo 浮窗工具目录（须含 `logo浮窗.pyw`、`logo-studio.html` 与 `venv\\Scripts\\pythonw.exe`）。"
         }

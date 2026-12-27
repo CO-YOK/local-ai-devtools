@@ -626,6 +626,7 @@ if __name__ == "__main__":
     import json
     import sys
 
-    src = sys.argv[1] if len(sys.argv) > 1 else r"G:\小作业\模拟题1\路通汽车公司.jpg"
+    if len(sys.argv) < 2: raise SystemExit("请指定效果图文件")
+    src = sys.argv[1]
     got = analyze(src)
     print(json.dumps(got, ensure_ascii=False, indent=1) if got else "None")

@@ -20,7 +20,7 @@ cp.spawn = (cmd, args, opts) => {
   return child;
 };
 
-const TOOL = 'G:\\Tools\\pattern-codegen';
+const TOOL = require('path').resolve(__dirname, '../../..');
 const ext = require(path.join(__dirname, '..', 'extension.js'));
 let cmdFn;
 ext.activate({ subscriptions: [{ dispose() {} }] });
@@ -121,9 +121,7 @@ function ok(name) { n++; console.log('  ok', n, name); }
   ok('repair returns reviewed code to original range only when document is unchanged');
 
   // 6. 工具目录哪儿都找不到 -> 警告 + 打开设置
-  // 0.6.0 的 resolveToolDir 会依次回退内置候选路径（含 G:\Tools\pattern-codegen），
-  // 只把 aiFloater.toolDir 设成不存在的目录并不会报错，而是改用回退值。
-  // 所以这里临时把 fs.existsSync 全判 false，测的是「连回退候选都不存在」这条分支。
+  // 模拟所有配置和工作区候选目录均不存在。
   const fs = require('fs');
   const realExistsSync = fs.existsSync;
   fs.existsSync = () => false;

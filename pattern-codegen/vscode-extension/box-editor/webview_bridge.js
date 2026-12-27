@@ -63,6 +63,10 @@
                 });
             }
         } else if (m.type === 'setDir') {
+            if (m.checkLayout && currentDir() && currentDir() !== m.dir && takeSpec().spec?.boxes?.length) {
+                window.msg('仍在编辑 ' + currentDir() + ' 的布局。请先保存，再选择目录并读取 ' + m.dir, true);
+                return;
+            }
             initDir = m.dir || '';
             applyDir(initDir);
         } else if (m.type === 'requestSpec') {

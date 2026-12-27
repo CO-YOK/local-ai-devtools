@@ -16,6 +16,7 @@ vue 栈把题面点名的 Vue 特性一次做齐：搜索框 v-model + v-on:subm
 凡是导出后还要自己动手的地方，代码里都留了一行「怎么改」的注释。
 """
 import json
+import re
 import os
 import shutil
 
@@ -385,7 +386,7 @@ __IMG_CSS__
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0 8px; font-size: 12px; }
 .search button { flex: none; border: 0; background: #fff; padding: 0 8px; cursor: pointer; color: #1a4f8b; }
 .sep { width: 100%; height: 100%; background: #75b7fa; }
-.foot { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #8f8f8f; color: #fe014f; font-size: 28px; }"""
+.foot { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #334e68; color: white; font-size: 14px; }"""
 
 BANNER_CSS_HTML = ".banner .ph { display: none; }\n.banner .ph.on { display: block; }"
 BANNER_CSS_VUE = ".banner .ph { display: block; }"
@@ -403,24 +404,87 @@ PH_IMG_CSS = """img.ph { display: block; width: 100%; height: 100%; object-fit: 
 img.ph:not([src]), img.ph[src=""] { border: 1px dashed #6f9fd6; background: #cfe2f7; color: #1a4f8b; font-size: 14px; }"""
 
 
-def _banner_js(banners):
-    if not banners:
-        return ""
-    groups = ", ".join('["%s", %d, "%s"]' % (b[0], b[1], b[2]) for b in banners)
-    return """
-<script>
-(function () {
-    var groups = [__GROUPS__];
-    groups.forEach(function (g) {
-        var id = g[0], n = g[1], cls = g[2], i = 0;
-        setInterval(function () {
-            document.getElementById(id + "-" + i).className = cls;
-            i = (i + 1) % n;
-            document.getElementById(id + "-" + i).className = cls + " on";
-        }, 2000);
-    });
-})();
-</script>""".replace("__GROUPS__", groups)
+def _banner_animation(banners):
+    rules = []
+    for bid, count, cls, _ in banners:
+        if count < 2:
+            continue
+        rules.append("@keyframes cycle-%s{0%%{opacity:1}%.6f%%,100%%{opacity:0}}" % (bid,100/count))
+        rules.append("#%s .banner img{display:block;position:absolute;inset:0;width:100%%;height:100%%;"
+                     "object-fit:cover;opacity:0;animation:cycle-%s %ds steps(1,end) infinite}" % (bid,bid,count*3))
+        for i in range(1,count):
+            rules.append("#%s .banner img:nth-child(%d){animation-delay:%ds}" % (bid,i+1,i*3))
+        rules.append("#%s .banner:hover img{animation-play-state:paused}" % bid)
+    return "\n".join(rules)
+
+
+def _fill_layout(spec, topic, names, content, images):
+    """只向用户画出的叶节点填内容，保留已有 AI 文案及手动图片映射。"""
+    from copy import deepcopy
+    from site_plan import SitePlan
+    boxes = deepcopy(spec["boxes"])
+    media = dict(images or {})
+    files = sorted(set(str(n).replace("\\","/") for n in names or []))
+    excluded = set(re.findall(r"(?:排除|禁用|不用)[^。；\n]*?([\w.-]+\.(?:jpg|png|webp|jpeg))",topic,re.I))
+    pics = [n for n in files if re.match(r"^(?:images?/|img/|assets/)[^/]+\.(?:jpe?g|png|webp|gif|svg)$",n,re.I)
+            and os.path.basename(n) not in excluded and not re.search("效果图|参考图",n)]
+    logos = sorted([n for n in pics if re.search("logo|标志",n,re.I)],key=lambda n:not n.lower().endswith(".png"))
+    banners = [n for n in pics if re.search("banner|hero|轮播|横幅",n,re.I)]
+    photos = [n for n in pics if n not in logos+banners]
+    brand = content.get("brand","")
+    if not brand or brand == assembler.DEFAULT_BRAND:
+        brand = next((os.path.splitext(n)[0] for n in files if "/" not in n and re.search(r"公司\.(jpg|png|jpeg)$",n,re.I)), "")
+    plan = SitePlan.parse(topic)
+    leaves = []
+    def walk(rows, prefix=""):
+        for i,b in enumerate(rows,1):
+            key = prefix+"-"+str(i) if prefix else "bx"+str(i)
+            if b.get("children"):
+                walk(b["children"],key)
+            else:
+                leaves.append((key,b))
+    walk(boxes)
+    sections = [str(b.get("name")) for _,b in leaves if b.get("type") in ("列表","文字","标题")
+                and b.get("name") not in ("头部","页头","内容","顶部","LOGO")]
+    nav = plan.labels or content.get("nav") or list(dict.fromkeys(["网站首页",*sections,*plan.links]))
+    if "model.html" in files:
+        nav = plan.labels or content.get("nav") or list(dict.fromkeys(["网站首页","公司简介",*sections,"联系我们"]))
+    photo_index=0
+    for key,b in leaves:
+        title = str(b.get("name") or "")
+        kind = b.get("type")
+        ai = b.get("ai") or {}
+        field = re.search(r"(?:^|[；;。\n])\s*"+re.escape(title)+r"\s*[：:]\s*([^；;。\n]+)",topic) if title else None
+        value = field[1].strip() if field else ""
+        if kind == "导航" and (plan.labels or not ai.get("nav")) and len(nav)>1:
+            b["ai"] = {"nav":plan.navigation(nav)}
+        elif kind == "轮播图":
+            media.setdefault(key,(banners or photos)[:_ai_num(ai,"slides",1,12) or 8])
+        elif kind == "滚动图片":
+            media.setdefault(key,photos[:_ai_num(ai,"track",1,20) or 12])
+        elif kind == "图片位":
+            if re.search("logo|标识",title,re.I) and logos:
+                media.setdefault(key,logos[0])
+            elif photos:
+                media.setdefault(key,photos[photo_index%len(photos)])
+                photo_index+=1
+        elif kind == "页脚" and not ai.get("text") and (value or brand):
+            b["ai"]={"text":value or ("版权所有 © "+brand+" · "+assembler._owner(topic).split("（")[0])}
+        elif kind == "列表" and not ai.get("items") and value:
+            b["ai"]={"items":re.split("[、，,|]",value)}
+        elif kind == "列表" and not ai.get("items") and brand and "新闻" in title:
+            b["ai"]={"items":[content.get("news") if content.get("news") != assembler.NEWS_TEXT else brand+" · "+title, *[item for item in nav if item not in ("网站首页",title)]]}
+        elif kind == "文字" and not ai.get("text"):
+            if value:
+                b["ai"]={"text":value}
+            elif re.search("头部|页头|顶部|logo",title,re.I):
+                b["ai"]={"text":brand or title}
+                if logos:
+                    media.setdefault(key,logos[0])
+            elif brand and photos and title in ("展示","产品展示","精品展示"):
+                b["ai"]={"text":brand}
+                media.setdefault(key,photos[:4])
+    return boxes,media,brand
 
 
 def _vue_data(ctx):
@@ -486,6 +550,53 @@ __MOUNTED__});
                 .replace("__MOUNTED__", mounted)), [runtime]
 
 
+def _restore_page(spec, topic, content, names, images):
+    """编辑只覆盖变化的几何属性，保留原 DOM 关系、事件和样式。"""
+    source = spec["source"]
+    key = source["key"]
+    if not re.fullmatch(r"data-layout-[a-z0-9]+", key):
+        raise ValueError("导入网页的区域标识无效")
+    pending = {str(i + 1) for i in range(min(500, int(source["count"])))}
+    rules, extra = [], []
+
+    def visit(boxes, left=0, top=0):
+        for box in boxes:
+            old = box.get("origin") or {}
+            x, y = left + int(box["x"]), top + int(box["y"])
+            idx = old.get("id")
+            if idx in pending:
+                pending.remove(idx)
+                delta = x - int(old["x"]), y - int(old["y"])
+                props = []
+                if any(delta):
+                    props.append("translate:%dpx %dpx!important" % delta)
+                for field, css in (("w", "width"), ("h", "height")):
+                    if box[field] != old[field]:
+                        props.append("%s:%dpx!important" % (css, int(box[field])))
+                if props:
+                    rules.append('[%s="%s"]{%s}' % (key, idx, ";".join(props)))
+            elif not box.get("children"):
+                extra.append(dict(box, x=x, y=y))
+            visit(box.get("children") or [], x, y)
+
+    visit(spec["boxes"])
+    for idx in sorted(pending):
+        rules.append('[%s="%s"]{display:none!important}' % (key, idx))
+    html = source["html"]
+    if rules:
+        html = html.replace("</head>", "<style>" + "\n".join(rules) + "</style></head>", 1)
+    for b in extra:
+        # 新块使用独立的局部坐标与样式，不能用全屏 iframe 遮住原有链接。
+        w, h = int(b["w"]), int(b["h"])
+        local = dict(page=dict(w=w, h=h), boxes=[dict(b, x=0, y=0)])
+        generated, _ = build(local, topic, content, names, "html", images)
+        overlay = ('<iframe sandbox="allow-scripts" title="%s" style="position:absolute;top:%dpx;'
+                   'left:calc(50%% - %dpx + %dpx);width:%dpx;height:%dpx;border:0" srcdoc="%s"></iframe>'
+                   % (_esc(b.get("name")), b["y"], int(spec["page"]["w"])//2, b["x"], w, h, _esc(generated)))
+        html = html.replace("</body>", overlay + "</body>", 1)
+    return html, []
+
+
 def build(spec, topic="", content=None, names=None, stack="html", images=None):
     """盒模型规格 → (代码, 用到的文件清单)；规格不成立返回 ("", [])
 
@@ -493,6 +604,8 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
     """
     if not isinstance(spec, dict) or not isinstance(spec.get("boxes"), list):
         return "", []
+    if spec.get("source"):
+        return _restore_page(spec, topic, content, names, images)
     if stack not in ("html", "vue"):
         stack = "html"
     # VS Code 和浮窗共用同一份盒模型。明确填写的题面覆盖保存的题面。
@@ -505,6 +618,8 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
     H = int(page.get("h") or 1000)
     content = content or assembler._content(topic, [])
     ctx = _Ctx(content, topic, names)
+    if "model.html" in (names or []):
+        ctx.model = "model.html"
     inner = _inner_vue if stack == "vue" else _inner_html
     out = []
     z = [0]
@@ -527,10 +642,19 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
                 imgs = _pick_images(images, b, boxid)
                 if imgs:
                     used_img[0] = True
-                out.append(inner(b, ctx, boxid, imgs))
+                if imgs and b.get("type") == "文字":
+                    label = _esc(_ai_text(_ai(b),"text"))
+                    cells = "".join('<img src="%s" alt="%s" style="min-width:0;max-width:100%%;height:100%%;object-fit:contain">' % (_esc(src),label) for src in imgs)
+                    out.append('<div style="display:flex;height:100%;align-items:center;justify-content:space-evenly">'+cells+'</div>')
+                else:
+                    body = inner(b, ctx, boxid, imgs)
+                    if b.get("heading"):
+                        body = '<section class="panel"><h2>◇ %s</h2>%s</section>' % (_esc(b["heading"]),body)
+                    out.append(body)
             out.append("</div>")
 
-    walk(spec["boxes"], "")
+    rows, images, layout_brand = _fill_layout(spec, topic, names, content, images)
+    walk(rows, "")
     banner_css = BANNER_CSS_VUE if stack == "vue" else BANNER_CSS_HTML
     if any(b[3] for b in ctx.banners):
         banner_css += "\n" + (BANNER_IMG_VUE if stack == "vue" else BANNER_IMG_HTML)
@@ -541,14 +665,35 @@ def build(spec, topic="", content=None, names=None, stack="html", images=None):
            .replace("__IMG_CSS__", img_css))
     from site_template import _extract_brand, _FALLBACK_BRAND
     brand = _extract_brand(topic)
-    title = _esc(brand_hint or (brand if brand != _FALLBACK_BRAND else content.get("title") or assembler.DEFAULT_TITLE))
+    title = _esc(brand_hint or layout_brand or (brand if brand != _FALLBACK_BRAND else content.get("title") or assembler.DEFAULT_TITLE))
     root_id = ' id="app"' if stack == "vue" else ""
     files = []
     if stack == "vue":
         tail, files = _vue_tail(ctx, names)
     else:
-        tail = _banner_js(ctx.banners)
-    if any('class="search"' in part for part in out):
+        css += "\n" + _banner_animation(ctx.banners)
+        tail = ""
+    markup = "\n".join(out)
+    if 'class="panel"' in markup:
+        css += """
+.panel{height:100%;display:grid;grid-template-rows:32px minmax(0,1fr);padding:10px 12px;color:#123d66;border:1px solid #aed3ee;overflow:hidden}
+.panel h2{margin:0;font-size:17px;color:#00538a}
+.panel .list li::before{content:"» ";color:#0577c6}
+.panel .tx{line-height:1.9}"""
+
+    # 内置样式每行一条规则。只筛选本生成器的规则，不改导入的原网页。
+    classes = {"page","on"}
+    for value in re.findall(r'\bclass="([^"]*)"',markup):
+        classes.update(value.split())
+    def needed(line):
+        if line.startswith("@keyframes scrollimg"):
+            return "track" in classes
+        selector = line.partition("{")[0]
+        return all(key in classes for key in re.findall(r"\.([a-zA-Z][\w-]*)",selector))
+    css = "\n".join(line for line in css.splitlines() if needed(line))
+    if 'class="search"' in markup and 'class="list"' not in markup and ctx.model and stack=="html":
+        out = [part.replace('class="search" action="#"','class="search" action="model.html"').replace('name="keyword"','name="q"') if 'class="search"' in part else part for part in out]
+    elif 'class="search"' in markup and stack=="html":
         tail += """<script>
 document.querySelectorAll('form.search').forEach(function(form){
  form.addEventListener('submit',function(event){
@@ -575,7 +720,6 @@ __CSS__
 </head>
 <body>
 <!-- 骨架由盒模型规格生成：坐标、层级与各盒模型的类型结构请勿手改 -->
-<!-- 图片位/轮播图/滚动图片已预留 <img class="ph" src="">：图片放进同目录 images，src 写成 images/xxx.jpg 即可，class 与 id 不用改 -->
 <div class="page"__ROOT__>
 __BODY__
 </div>__TAIL__

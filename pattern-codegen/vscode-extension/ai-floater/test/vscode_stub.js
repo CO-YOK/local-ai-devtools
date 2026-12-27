@@ -1,6 +1,6 @@
 // 供 test.js 使用的 vscode 桩模块
 const calls = { messages: [], cmds: [] };
-let toolDir = 'G:\\Tools\\pattern-codegen';
+let toolDir = require('path').resolve(__dirname, '../../..');
 let active = { fsPath: '', dirty: false };
 
 // 0.6.0 起 extension.js / checkC.js 还要用诊断、代码操作和文档事件，桩里给最小可用实现

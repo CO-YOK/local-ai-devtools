@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const host = require('../host');
 
-const TOOL = 'G:\\Tools\\pattern-codegen';
+const TOOL = process.env.PCG_TOOL_DIR || path.resolve(__dirname, '../../..');
 const results = [];
 
 function ok(name, cond, extra) {

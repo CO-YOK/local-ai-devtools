@@ -8,8 +8,7 @@ import re
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RPT = os.path.join(ROOT, "reports", "2026-12-20_题型与运行验收")
-TMP = r"C:\Users\lenovo\AppData\Local\Temp"
+RPT = os.path.join(ROOT, "testlogs", "2026-12-20_题型与运行验收")
 
 LABEL = {"plain": "常规", "fill": "填空", "fix": "改错"}
 RUNZH = {"ok": "跑通", "timeout": "没跑完", "crash": "跑崩", "fail": "非零退出", "skip": "未运行"}
@@ -65,12 +64,8 @@ def result_rows(rows):
 HEAD = ["题目", "判成题型", "编译", "运行", "期望输出", "验收锚点", "末尾说明注释", "用时", "漏项", "工具判定"]
 
 def load_where(name):
-    """优先读报告目录里的副本（TEMP 会被清），读不到再退回临时目录"""
-    for base in (RPT, TMP):
-        p = os.path.join(base, name)
-        if os.path.isfile(p):
-            return load(p)
-    return []
+    """仅使用同一批测试归档。"""
+    return load(os.path.join(RPT, name))
 
 
 forms = load_where("exam_forms_http.json")
@@ -166,7 +161,7 @@ ul{margin:6px 0 12px 20px;padding:0;}
 li{margin:3px 0;}
 </style></head><body>
 <h1>pattern-codegen 题型与运行验收测试报告</h1>
-<p>生成时间：%s　|　工具目录：<code>G:\\Tools\\pattern-codegen</code>　|　测试执行：本机 RTX 3060 + VS2019 Community(v142)</p>
+<p>生成时间：%s　|　工具目录：<code>pattern-codegen</code>　|　测试执行：本机 RTX 3060 + VS2019 Community(v142)</p>
 
 <h2>1　测什么、怎么算过</h2>
 <p>这轮验收针对 12-20 加进工具的两件事：<b>题型维度</b>（常规 / 填空 / 改错）和<b>运行验收</b>（编译通过后把程序真跑一遍，跟参考答案比输出）。

@@ -47,6 +47,8 @@ function loadBoxspec(dir) {
     if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
         return { ok: false, reason: '盒模型文件格式不对' };
     }
+    const validation = validateSpec(spec);
+    if (!validation.ok) return validation;
     return { ok: true, spec: spec, path: fp };
 }
 
@@ -75,9 +77,7 @@ function checkBoxes(boxes, depth, prefix) {
     return [null, total];
 }
 
-function saveBoxspec(dir, spec) {
-    const fp = boxspecPath(dir);
-    if (!fp) return { ok: false, reason: '目录不存在' };
+function validateSpec(spec) {
     if (!spec || typeof spec !== 'object' || Array.isArray(spec) || !Array.isArray(spec.boxes)) {
         return { ok: false, reason: '盒模型内容格式不对' };
     }
@@ -86,14 +86,25 @@ function saveBoxspec(dir, spec) {
     if (r[1] > MAX_BOXES) {
         return { ok: false, reason: '盒模型太多（上限 ' + MAX_BOXES + '，含子级）' };
     }
+    return { ok: true, count: r[1] };
+}
+
+function saveBoxspec(dir, spec) {
+    const fp = boxspecPath(dir);
+    if (!fp) return { ok: false, reason: '目录不存在' };
+    const validation = validateSpec(spec);
+    if (!validation.ok) return validation;
     const body = JSON.stringify(spec, null, 1);
     if (body.length > BOXSPEC_MAX) return { ok: false, reason: '盒模型内容太大' };
+    const tmp = fp + '.' + require('crypto').randomUUID() + '.tmp';
     try {
-        fs.writeFileSync(fp, body, 'utf8');
+        fs.writeFileSync(tmp, body, { encoding: 'utf8', flag: 'wx' });
+        fs.renameSync(tmp, fp);
     } catch (e) {
+        try { fs.unlinkSync(tmp); } catch {}
         return { ok: false, reason: '写不进去：' + e.message };
     }
-    return { ok: true, path: fp, count: r[1] };
+    return { ok: true, path: fp, count: validation.count };
 }
 
 /** 页面发来的 /api/boxspec 请求；/api/box_ai 由 extension.js 单独处理（要等后端） */
@@ -113,6 +124,7 @@ function handleApi(url, method, bodyText) {
     } catch (e) {
         return { ok: false, reason: '请求格式错误' };
     }
+    if (!req || typeof req !== 'object') return { ok: false, reason: '请求格式错误' };
     return saveBoxspec(req.dir, req.spec);
 }
 

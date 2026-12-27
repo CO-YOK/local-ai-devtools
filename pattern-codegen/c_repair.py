@@ -79,7 +79,7 @@ def repair(src,goal,folder,gcc,api,report,cancelled=None):
     status='仍有编译错误' if rc else '语法检查通过，%d 个警告'%err.count('warning:')
     return cur,status+' · '+note,err
 
-def show(root,initial,folder,api,gcc='gcc'):
+def show(root,initial,folder,api,gcc='gcc',send=None):
     win=tk.Toplevel(root)
     win.title('AI 浮窗  |  C 语言直接改错')
     win.geometry('960x610')
@@ -113,11 +113,17 @@ def show(root,initial,folder,api,gcc='gcc'):
         win.clipboard_clear()
         win.clipboard_append(right.get('1.0','end-1c'))
         status.config(text='已复制修正版')
+    def send_result():
+        code = right.get('1.0', 'end-1c')
+        if code.strip():
+            send(code)
+            root.destroy()
+
     def start():
         src=left.get('1.0','end-1c')
         target=goal.get().strip()
         if not src.strip(): return status.config(text='请先粘贴 C 代码')
-        for widget in (go,cp,left,goal): widget.config(state='disabled')
+        for widget in (go,*actions,left,goal): widget.config(state='disabled')
         for widget in (right,log): widget.delete('1.0','end')
         status.config(text='正在检查并修复…')
         def worker():
@@ -136,11 +142,17 @@ def show(root,initial,folder,api,gcc='gcc'):
         status.config(text=msg)
         log.insert('1.0',errors)
         for widget in (go,left,goal): widget.config(state='normal')
-        if code: cp.config(state='normal')
+        if code:
+            for button in actions: button.config(state='normal')
     go=tk.Button(bar,text='直接改正',command=start,bg='#087960',fg='white',relief='flat',padx=12)
     go.pack(side='left')
     cp=tk.Button(bar,text='复制修正版',command=copy,state='disabled')
     cp.pack(side='left',padx=6)
+    actions = [cp]
+    if send and initial:
+        button = tk.Button(bar, text='发回 VS Code', command=send_result, state='disabled')
+        button.pack(side='left')
+        actions.append(button)
     left.focus_set()
     return win
 
@@ -148,6 +160,11 @@ if __name__=='__main__':
     api=runpy.run_path(str(Path(sys.argv[1])/'ai浮窗.pyw'))
     root=tk.Tk()
     root.withdraw()
-    win=show(root,sys.stdin.buffer.read().decode(),sys.argv[2],api,sys.argv[3])
+    def send_to_editor(code):
+        import json
+        print("REPAIR_RESULT " + json.dumps(code), flush=True)
+
+    send = send_to_editor if "--vscode" in sys.argv[4:] else None
+    win=show(root,sys.stdin.buffer.read().decode(),sys.argv[2],api,sys.argv[3],send)
     win.protocol('WM_DELETE_WINDOW',root.destroy)
     root.mainloop()

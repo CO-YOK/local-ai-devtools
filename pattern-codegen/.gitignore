@@ -17,6 +17,7 @@ ai浮窗_qa_shots/
 
 
 # 保留版本总结，原有已跟踪的历史记录不受影响。
+testlogs/local/
 testlogs/**/*.txt
 testlogs/**/*.png
 testlogs/**/*.pdf

@@ -4,7 +4,6 @@
 import os
 import sys
 import io
-import ctypes
 import difflib
 import assist
 import json
@@ -14,9 +13,17 @@ import shutil
 import subprocess
 import time
 import threading
+from contextvars import ContextVar
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote
+
+from runtime_settings import read_runtime, _DEFAULT_RUNTIME, DEFAULT_PORT
+from model_provider import create_provider, free_ram_mb, _Stop
+from feature_registry import MODES, MAX_NEW, WEBISH, FENCE_LANG, IMAGE_EXTS
+from generation_prompts import PROMPTS
+from site_plan import SitePlan
+from topic_source import FORM_BLANK, FORM_FILL, FORM_FIX, FORM_MARK, FORM_NOTE, SRC_HEAD, with_src
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -29,30 +36,14 @@ try:
 except Exception:
     assembler = None
 
-# 生成期由 _gen_lock 串行，所以这个开关按请求改写是安全的（A/B 不用再挪数据文件）
+# 检查请求可与生成并行，引用开关必须按请求隔离。
 REF_BASE = os.environ.get("PCG_REFS", "1") != "0"
-REFS = {"on": REF_BASE}
+REFS = ContextVar("refs", default=REF_BASE)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 AI_DIR = os.path.join(ROOT, "ai")
-from runtime_settings import read_runtime, _DEFAULT_RUNTIME, RUNTIME_CFG
 
 RUNTIME = read_runtime()
-MODEL_DIR = os.path.join(ROOT, RUNTIME["model_dir"])
-DEVICE = RUNTIME["device"]
-CACHE_DIR = os.path.join(AI_DIR, "hf-cache")
-
-os.environ["HF_HOME"] = CACHE_DIR
-os.environ["HF_MODULES_CACHE"] = os.path.join(CACHE_DIR, "modules")
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
-
-# 加载权重时 transformers 用 tqdm 画进度条，它会去 flush sys.stdout；
-# 后端被浮窗用 CREATE_NEW_CONSOLE 拉起时这个 flush 直接抛 OSError [Errno 22] Invalid argument，
-# 模型加载整个失败（重定向到文件时不会犯，所以看着像"偶发"）。进度条没有存在价值，一律关掉。
-os.environ["TQDM_DISABLE"] = "1"
-os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 
 # Windows GCC 对中文临时路径兼容性有限，优先使用有效的系统临时目录。
 AI_TMP = os.path.join(AI_DIR, "tmp")
@@ -68,19 +59,17 @@ os.environ["TMPDIR"] = AI_TMP
 os.environ["TEMP"] = AI_TMP
 os.environ["TMP"] = AI_TMP
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 9431
-
-AI = {"state": "loading", "error": "", "model": "", "dir": RUNTIME["model_dir"], "device": DEVICE}
+AI = {"state": "loading", "error": "", "model": "", "dir": RUNTIME["model_dir"], "device": RUNTIME["device"]}
 _gen_lock = threading.Lock()
-_TOK = None
-_MODEL = None
 
 # /api/cancel 置位, _Stop 看到就提前收尾(生成是 greedy 的, 除了改题面没有别的办法让它换个结果,
 # 所以"等不下去了"必须能真的停, 不能只是客户端不管了让 CPU 白烧 40 秒)
 CANCEL = {"on": False}
+provider = create_provider(ROOT, RUNTIME, CANCEL)
 
 # /preview 只吐这里存的内容：代码来自生成结果，外部 css/js 由浮窗把同目录文件内容推过来。
 # 服务端不接受路径、不自己读盘——本机回环服务也不能变成任意文件读。
@@ -89,107 +78,12 @@ LAST_WEB = {"code": "", "mode": "", "ts": 0.0, "files": {}, "dir": "", "names": 
 PREVIEW_ASSETS = {}
 PREVIEW_ASSET_MAX = 16 * 1024 * 1024       # 单张图上限 16MB
 PREVIEW_ASSET_TOTAL = 40 * 1024 * 1024     # 一次上传总上限
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif")
 
-PROMPTS = {
-    "c": {
-        "system": "你是一名严谨的 C 语言编程老师，为初学者编写可读性好、可直接编译运行的代码。",
-        "user": ("请根据下面的题目写一个完整的 C 程序：\n"
-                 "- 仅在题目明确要求输入时读取数据。固定输出题直接输出，禁止额外输入、提示和无关变量。需要输入时用 scanf_s 而不是 scanf"
-                 "（VS2019 默认把 scanf 判为错误 C4996）；scanf_s 遇 %c、%s 时要在地址后"
-                 "多传一个缓冲区大小参数，例如 scanf_s(\"%c\", &op, (unsigned)sizeof(op))\n"
-                 "- 其余 CRT 函数也用安全版本或回避：不用 gets、strcpy、strcat、sprintf、itoa、fopen"
-                 "（需要时改用 fgets、strncpy_s、sprintf_s、fopen_s 代替）；main 必须是 int main 且要 return 0\n"
-                 "- 只用 VS2019 编得过的写法：不支持变长数组（int a[n] 报 C2057）和零长数组，"
-                 "数组长度写字面量或 #define 的宏；用 bool/true/false 要 #include <stdbool.h>；"
-                 "用 M_PI 要在 #include <math.h> 之前写 #define _USE_MATH_DEFINES；没有 <bits/stdc++.h>；"
-                 "代码和括号必须是半角，全角标点只在字符串里出现\n"
-                 "- 按题目要求输出结果\n"
-                 "- 每个主要步骤前要有 // 中文注释（例如 // 读入数据、// 求最大值和最小值、"
-                 "// 排序后输出），让初学者顺着注释就能看懂流程\n"
-                 "- 只使用标准库 stdio.h（及题目明确需要的头文件）\n"
-                 "- 代码放在一个 ```c 代码块里\n\n题目：\n"),
-    },
-    "web": {
-        "system": "你是一名前端老师，编写结构清晰、样式完整的静态网页。",
-        "user": ("请根据下面的题目写一个完整的 HTML 网页文件（HTML+CSS 综合）：\n"
-                 "- 从 <!DOCTYPE html> 开始的完整文件\n"
-                 "- CSS 全部写在 <style> 里，JS 写在 <script> 里；不引用任何远程资源（不用 CDN、在线图片、在线字体）\n"
-                 "- 如果下面给了“本地图片素材”，优先用清单里的图片，写成 <img src=\"清单里的相对路径\" alt=\"描述\">；清单为空时才用纯色占位块或 CSS 渐变\n"
-                 "- 必须有 <style> 块：至少给 body 设置背景色和字体，给 h1/p 等设置颜色、对齐、间距，让页面有明显的排版效果（即使题目没提到样式）\n"
-                 "- 每个主要区块前要有中文注释说明区块作用（<!-- 导航区 --> 这类）\n"
-                 "- 代码放在一个 ```html 代码块里\n\n题目：\n"),
-    },
-    "web_plain": {
-        "system": "你是一名 HTML 入门课老师，只用最基础的标签编写页面结构，适合初学者学习纯 HTML 写法。",
-        "user": ("请根据下面的题目写一个完整的 HTML 网页文件（纯 HTML，不用 CSS）：\n"
-                 "- 从 <!DOCTYPE html> 开始的完整文件\n"
-                 "- 只使用基础 HTML 标签（h1-h6、p、ul/ol/li、table、a、form 系列等），"
-                 "不用 <style> 标签、不用 CSS 样式、不用 class；页面里绝对不允许出现任何 http:// 或 https:// 链接地址\n"
-                 "- 如果下面给了“本地图片素材”，可以用 <img src=\"清单里的相对路径\" alt=\"描述\">；没有清单才不用 <img>\n"
-                 "- 每个主要区块前要有中文注释（<!-- 导航区 --> 这类）说明区块作用\n"
-                 "- 代码放在一个 ```html 代码块里\n\n题目：\n"),
-    },
-    # 引用式：HTML 只出结构与 class/id 名字，样式和脚本各走一个外部文件（配合 css / js 模式分次生成）
-    "web_split": {
-        "system": "你是一名前端老师，编写结构与样式、脚本分离的静态网页。",
-        "user": ("请根据下面的题目只写 HTML 结构文件（样式和脚本放到外部文件里）：\n"
-                 "- 从 <!DOCTYPE html> 开始的完整文件\n"
-                 "- <head> 里写 <link rel=\"stylesheet\" href=\"style.css\">，"
-                 "</body> 前写 <script src=\"app.js\"></script>，文件名就用这两个\n"
-                 "- 本文件里不要写 <style>，不要写内联 style 属性，也不要写 <script> 里的代码\n"
-                 "- 题面每一条都要在它对应的那个元素上方留一条锚点注释，格式：\n"
-                 "  <!-- 1.导航 → style.css .active --> 或 <!-- 4.切换主题 → app.js #theme-toggle -->\n"
-                 "  编号跟题面一致；写在选择器位置上的名字必须真的挂在标签上"
-                 "（class=\"active\" 或 id=\"theme-toggle\"），不能只在注释里写\n"
-                 "- 每个主要区块前要有中文注释说明区块作用（<!-- 导航区 --> 这类）\n"
-                 "- 不引用任何 http:// 或 https:// 的外部资源；有“本地图片素材”时用清单里的图片，没有时用带背景色的占位块\n"
-                 "- 代码放在一个 ```html 代码块里\n\n题目：\n"),
-    },
-    "css": {
-        "system": "你是一名前端老师，为已有的 HTML 页面编写外部样式表。",
-        "user": ("请根据下面的题目写一个完整的 CSS 样式表（只写样式，不写 HTML 标签）：\n"
-                 "- 只输出 CSS 代码，放在一个 ```css 代码块里，不要带 <style> 标签\n"
-                 "- 用选择器命中题目里的结构：标签名（body/h1/p/table）、类选择器 .xxx、id 选择器 #xxx\n"
-                 "- 题目里每个效果都要有对应规则：居中用 margin: 0 auto 或 flex；悬停用 .xxx:hover；"
-                 "表格隔行变色用 tbody tr:nth-child(even)；当前项高亮用 .active\n"
-                 "- 会被 JS 切换的状态写成独立类规则（如 .dark-theme { … }），类名用简单的英文\n"
-                 "- 每条规则前用 /* … */ 说明它对应题目里的哪一条\n"
-                 "- 不引用任何 http:// 或 https:// 的外部资源（在线字体和远程图片都不要）；"
-                 "“本地图片素材”里的图片可以写成 background-image: url(\"清单里的相对路径\")\n\n题目：\n"),
-    },
-    "js": {
-        "system": "你是一名前端老师，为已有的 HTML 页面编写外部脚本，代码要初学者能看懂。",
-        "user": ("请根据下面的题目写一个完整的 JavaScript 脚本（只写脚本，不写 HTML 标签）：\n"
-                 "- 只输出 JS 代码，放在一个 ```js 代码块里，不要带 <script> 标签\n"
-                 "- 用 document.getElementById('id') 或 document.querySelector('.类名') 取元素，"
-                 "id 和 class 的名字要和题目描述的页面结构一致\n"
-                 "- 事件用 addEventListener；不要用 document.body.style 逐条改样式，"
-                 "需要切换状态时用 element.classList.toggle('类名')，那个类的样式在 CSS 文件里定义\n"
-                 "- 每个函数前用 // 说明它实现题目里的哪一条\n"
-                 "- 不用任何网络请求，不引入外部库\n\n题目：\n"),
-    },
-    "qa": {
-        "system": "你是一名耐心的编程课老师，用简短的中文回答学生的提问。",
-        "user": ("请回答下面这个问题：\n"
-                 "- 用中文，三句话以内说完，第一句就给结论\n"
-                 "- 不要写完整程序，不要分很多小节；要举例最多写三行代码\n"
-                 "- 不确定就直说不确定，不要编造数字和事实\n\n问题：\n"),
-    },
-}
-MAX_NEW = {"c": 700, "web": 900, "web_plain": 700, "web_split": 700, "css": 600, "js": 600,
-           "qa": 600}
+if PROMPTS.keys() != MAX_NEW.keys():
+    raise ValueError("生成模式与提示词不匹配，请检查 feature_registry.py")
 
 # 题型维度：跟 mode 正交。mode 管"产出哪种语言/什么文件"，form 管"答案是整份程序，
 # 还是往题目给的骨架上补空 / 挑错"。判不出来一律 plain，行为跟没加这个维度时完全一样。
-FORM_BLANK = re.compile(r"_{4,}|\(\s{4,}\)")
-FORM_MARK = re.compile(r"题型\s*[:：]\s*(常规|填空|改错)")
-FORM_FILL = re.compile(r"填空|补全|空缺")
-FORM_FIX = re.compile(r"改错|找出.{0,10}错误|错误.{0,6}并改正|有不正确|错误的地方")
-# 说明注释块的头一行，check_form 按它判"有没有交代为什么这么写"
-FORM_NOTE = {"fill": "// ==== 填空说明 ====", "fix": "// ==== 改错说明 ===="}
-SRC_HEAD = "题目给出的代码（除要求之处外逐行保持原样）："
-
 # 填空/改错的作答约束。写在 HINTS 里不合适（HINTS 按题面关键词捞，这两类要按题型必给），
 # 所以命中 form 时无条件注入。
 FORM_RULES = {
@@ -227,23 +121,6 @@ def detect_form(mode, text):
     if FORM_FIX.search(t):
         return "fix"
     return "plain"
-
-
-def with_src(text, src):
-    """浮窗把注释块下面的正文当骨架送上来，填空/改错要把它并进题面才谈得上"逐行保持原样"。
-    常规题不并：那时正文多半是上一版生成的答案，喂进去只会把模型带偏。
-    只看题面给的信号，骨架里有没有 ______ 不算——那多半正是没清空的上一次卷面。"""
-    t = text or ""
-    src = (src or "").strip()[:20000]
-    if not src or SRC_HEAD in t:
-        return t
-    mk = FORM_MARK.search(t)
-    if mk:
-        if mk.group(1) == "常规":
-            return t
-    elif not (FORM_BLANK.search(t) or FORM_FILL.search(t) or FORM_FIX.search(t)):
-        return t
-    return t.rstrip() + "\n\n" + SRC_HEAD + "\n" + src
 
 
 def skeleton_of(text):
@@ -750,7 +627,7 @@ FORBID = [
 ]
 
 
-WEBISH = ("web", "web_plain", "web_split")
+
 
 
 VS_ROOTS = (r"C:\Program Files (x86)\Microsoft Visual Studio\2019",
@@ -1184,7 +1061,7 @@ def sample_anchor(text):
     """判分锚点单独再查一次，不受「注入只取前 2 条」的预算限制。
     实测「冒泡排序。」检索前二是 L08-2 和 c10-5，带样例的 review-bubble-sort 排第三被挤掉，
     于是一道算错的题（输出 1 2 3 7 9）被判成「无漏项」。注入要省 token，判分不该省。"""
-    if retrieval is None or not REFS["on"]:
+    if retrieval is None or not REFS.get():
         return None
     try:
         return answer_key(retrieval.search(text, use="code", kind="c", top_k=6, min_score=0.3))
@@ -2319,90 +2196,9 @@ def miss_adds(misses):
     return out
 
 
-class _Stop:
-    """生成期的两个刹车：
-    1) 网页出现完整 </html> 就收尾（小模型常在其后刷废话，白花时间还容易撞上限）；
-       必须匹配到闭合的 >，且每 4 步查一次——查太稀会正好切在标签中间；
-    2) 同一行连续刷 12 次判为死循环，直接停（正常表格行/列表项到不了这个量，
-       所以不用 no_repeat_ngram_size——那个会掐断合法的重复行）。"""
-
-    def __init__(self, tok, html=True, step=4, times=12):
-        self.tok, self.html, self.step, self.times, self.n = tok, html, step, times, 0
-        self.reason = ""      # 为什么停: html=写完了 / repeat=在刷重复 / cancel=被取消 / ""=没停
-
-    def __call__(self, input_ids, scores=None, **kw):
-        self.n += 1
-        if CANCEL["on"]:
-            self.reason = "cancel"
-            return True
-        if self.n % self.step:
-            return False
-        tail = self.tok.decode(input_ids[0][-400:])
-        if self.html and re.search(r"</\s*html\s*>", tail, re.I):
-            self.reason = "html"
-            return True
-        lines = [l.strip() for l in tail.splitlines() if l.strip()]
-        if len(lines) >= self.times and len(set(lines[-self.times:])) == 1:
-            self.reason = "repeat"
-            return True
-        return False
-
-    def __len__(self):
-        return 1
-
-
-def free_ram_mb():
-    """当前空闲物理内存(MB)，失败日志里用来区分"代码问题"和"内存不够" """
-    try:
-        class MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        m = MEMORYSTATUSEX()
-        m.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
-            return -1
-        return m.ullAvailPhys // 1048576
-    except Exception:
-        return -1
-
-
 def load_model():
-    global _TOK, _MODEL
     try:
-        import torch
-        from transformers import AutoTokenizer, AutoModelForCausalLM
-        _TOK = AutoTokenizer.from_pretrained(MODEL_DIR)
-        _MODEL = AutoModelForCausalLM.from_pretrained(MODEL_DIR, dtype=torch.bfloat16)
-        _MODEL.eval()
-        AI["model"] = RUNTIME["name"] or os.path.basename(MODEL_DIR)
-        if not RUNTIME["name"]:
-            try:
-                with open(os.path.join(MODEL_DIR, "config.json"), encoding="utf-8") as f:
-                    AI["model"] = json.load(f).get("_name_or_path") or AI["model"]
-            except Exception:
-                pass
-        if DEVICE.startswith("cuda") and torch.cuda.is_available():
-            try:
-                _MODEL = _MODEL.to("cuda")
-                AI["device"] = "cuda"
-                print("[ai] model ready on GPU:", torch.cuda.get_device_name(0), "|", AI["model"])
-            except Exception as e:
-                # 显存不够(比如同时在玩游戏)就退回 CPU, 别让整个后端起不来
-                torch.cuda.empty_cache()
-                _MODEL = _MODEL.to("cpu")
-                torch.set_num_threads(12)
-                AI["device"] = "cpu"
-                AI["error"] = "GPU 加载失败已退回 CPU: " + str(e)[:160]
-                print("[ai] GPU 加载失败，退回 CPU:", AI["error"])
-        else:
-            torch.set_num_threads(12)
-            AI["device"] = "cpu"
-            if DEVICE.startswith("cuda"):
-                print("[ai] 配置写的是 GPU，但 torch.cuda.is_available()=False，已退回 CPU")
-            print("[ai] model ready on CPU (bf16):", AI["model"])
+        AI.update(provider.load())
         AI["state"] = "ready"
     except Exception as e:
         AI["state"] = "error"
@@ -2444,11 +2240,35 @@ def extract_snippet(text):
     return re.sub(r"\n?`{1,3}\s*$", "", body).rstrip()
 
 
+SITE_MODES = {"web", "web_plain", "web_split"}
+
+
+def web_references(plan):
+    if retrieval is None or not REFS.get():
+        return []
+    try:
+        return plan.references(retrieval.search)
+    except Exception as exc:
+        print("[refs] 网页分项检索失败:", str(exc)[:120])
+        return []
+
+
+def attach_site_plan(result, text, *, assembled=False):
+    plan = SitePlan.parse(text)
+    if assembled:
+        result["refs"] = web_references(plan)
+    result["site_plan"] = {
+        "labels": plan.labels, "links": plan.links, "modules": plan.modules,
+        "sources": {h["module"]: h["id"] for h in result.get("refs", []) if "module" in h},
+    }
+    return result
+
+
 def collect_refs(mode, text):
     """按适用范围取条目：问答取 use=qa 的，出码取 use=code 的（再按 kind 过滤同类题）。
     开关：环境变量 PCG_REFS=0 整体停用，请求体 refs:false 单条停用（A/B 用）。
     数据目录空、没命中、检索异常 → 返回 []，行为和没做这两个接口时完全一致。"""
-    if retrieval is None or not REFS["on"]:
+    if retrieval is None or not REFS.get():
         return []
     try:
         if mode == "qa":
@@ -2632,8 +2452,15 @@ def build_prompt(mode, text, assets=None):
     if mode == "c" and detect_form(mode, prompt_text) != "plain":
         hints.append(FORM_RULES[detect_form(mode, prompt_text)])
     search_text = (qa_domain + " " + prompt_text) if mode == "qa" else prompt_text
-    refs = collect_refs(mode, search_text)
-    kb_txt, bank_txt = refs_block(refs, mode, search_text)
+    if mode in SITE_MODES:
+        refs = web_references(SitePlan.parse(search_text))
+        kb_txt = bank_txt = ""
+        if refs:
+            bank_txt = "\n\n可选实现方法（题面要求优先）：\n" + "\n".join(
+                "- " + h["points"][0] for h in refs)
+    else:
+        refs = collect_refs(mode, search_text)
+        kb_txt, bank_txt = refs_block(refs, mode, search_text)
     asset_txt = assets_block(assets) if mode in WEBISH or mode == "css" else ""
     organized = prompt_text
     if mode != "qa" and SRC_HEAD not in text and len(prompt_text) < 1400:
@@ -2650,24 +2477,14 @@ def build_prompt(mode, text, assets=None):
     # 和 id="welcomeButton"，验收报「JS 取的 id 在页面里不存在」）。问答的 kb 资料仍紧贴题面。
     if bank_txt:
         user_txt += bank_txt
-    return _TOK.apply_chat_template(
-        [{"role": "system", "content": p["system"]},
-         {"role": "user", "content": user_txt}],
-        add_generation_prompt=True, tokenize=False), hints, refs
-
-
-def tok_ids(prompt):
-    ids = _TOK(prompt, return_tensors="pt")
-    if AI["device"] == "cuda":
-        ids = ids.to("cuda")
-    return ids
+    return provider.format_chat(p["system"], user_txt), hints, refs
 
 
 def max_new(mode, text):
     """按题面条目数放宽网页上限: 十几条要求的页面 900 token 根本写不完, 写不完就撞截断护栏、
     又拒绝回写, 用户看到的就是"生成不出来"。封顶 2400 是拿时间换完整度, 再多就该拆题面了。"""
     base = MAX_NEW[mode]
-    if mode in ("web", "web_plain", "web_split"):
+    if mode in WEBISH:
         n = len(re.findall(r"(?m)^\s*\d{1,2}\s*[.、．)）]", text or "")) or 1
         return int(min(2400, max(base, 300 + 145 * n)))   # 注释也要占 token, 不留量就会挤掉正文
     if mode == "c" and detect_form(mode, text) != "plain":
@@ -2688,38 +2505,6 @@ def repeat_loop(text, times=12):
     否则跑飞的模型每段都能重新攒满 12 次, 等于把刹车重置了三遍。"""
     lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
     return len(lines) >= times and len(set(lines[-times:])) == 1
-
-
-def extend_web(mode, prompt, reply, cap, truncated, emit=None, stop_reason=""):
-    """一轮没写到 </html> 就接着写: 拿已生成的原文当种子续, 每段仍是短生成(0.5B 一次写 1600 token
-    容易跑飞, 拆段反而稳)。最多续两段。返回 (原文, 段数, 最后一段是否仍撞上限)。"""
-    import torch
-    from transformers import StoppingCriteriaList
-    segs, tries = 1, 0
-    looped = repeat_loop(reply)
-    while tries < 2 and mode in ("web", "web_plain") and "</html" not in reply.lower():
-        # 上一段是被重复刹车停的, 或整篇已经在刷重复 → 续写只会把废话续长, 直接收
-        if CANCEL["on"] or looped or stop_reason == "repeat":
-            break
-        seed = tok_ids(prompt + reply)
-        stop = _Stop(_TOK, html=True)
-        t0 = time.time()
-        with torch.no_grad():
-            out = _MODEL.generate(**seed, max_new_tokens=cap, do_sample=False,
-                                  stopping_criteria=StoppingCriteriaList([stop]))
-        piece = _TOK.decode(out[0][seed["input_ids"].shape[1]:], skip_special_tokens=True)
-        truncated = out.shape[1] - seed["input_ids"].shape[1] >= cap
-        tries += 1
-        if not piece.strip():
-            break
-        if emit:
-            emit(piece)
-        reply += piece
-        segs += 1
-        looped = looped or repeat_loop(reply) or stop.reason == "repeat"
-        print("[ai] 第 %d 段续写 %d 字, %.1fs%s" % (
-            segs, len(piece), time.time() - t0, "（检测到刷重复，停在这里）" if looped else ""))
-    return reply, segs, truncated, looped
 
 
 def strip_round_box(code, topic):
@@ -2960,25 +2745,21 @@ def finish(mode, text, reply, latency, truncated, hints, cancelled=False, files=
     return body
 
 
-def gen_round(mode, text, files=None, names=None, assets=None):
-    """跑一轮生成(不含漏项补做); 网页没写到 </html> 会自动分段续写"""
-    import torch
-    from transformers import StoppingCriteriaList
+def gen_round(mode, text, files=None, names=None, assets=None, *, emit=None):
+    """同步和流式共享续写策略，最多三段。模型适配器只负责单段推理。"""
     prompt, hints, refs = build_prompt(mode, text, assets)
-    ids = tok_ids(prompt)
     cap = max_new(mode, text)
-    stop = _Stop(_TOK, html=mode in WEBISH)
-    CANCEL["on"] = False
-    t0 = time.time()
-    with torch.no_grad():
-        out = _MODEL.generate(**ids, max_new_tokens=cap, do_sample=False,
-                              stopping_criteria=StoppingCriteriaList([stop]))
-    reply = _TOK.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
-    truncated = out.shape[1] - ids["input_ids"].shape[1] >= cap
-    reply, segs, truncated, looped = extend_web(mode, prompt, reply, cap, truncated,
-                                                None, stop.reason)
-    return finish(mode, text, reply, round(time.time() - t0, 1), truncated, hints,
-                  CANCEL["on"], files, segs, looped, refs=refs, names=names, assets=assets)
+    started = time.monotonic()
+    reply = ""
+    for segment in range(1, 4):
+        result = provider.generate(prompt + reply, cap, html=mode in WEBISH, emit=emit)
+        reply += result.text
+        looped = result.reason == "repeat" or repeat_loop(reply)
+        if (not MODES[mode].extend_html or CANCEL["on"] or looped
+                or "</html" in reply.lower() or not result.text.strip()):
+            break
+    return finish(mode, text, reply, round(time.monotonic() - started, 1), result.truncated,
+                  hints, CANCEL["on"], files, segment, looped, refs=refs, names=names, assets=assets)
 
 
 RETRY_NOTE = "\n\n补做（上一版漏了这几条，必须做到）：\n"
@@ -3016,9 +2797,11 @@ def pick_round(b1, b2):
     """第二轮漏项更少才算赢，否则保留第一轮；两轮情况都记进 retry 给浮窗显示"""
     info = {"before": b1.get("misses") or [], "after": b2.get("misses") or [],
             "latency1": b1.get("latency_s"), "latency2": b2.get("latency_s")}
-    better = (b2.get("ok") and len(b2.get("misses") or []) < len(b1.get("misses") or [])
+    better = (b2.get("ok") and not b2.get("cancelled") and len(b2.get("misses") or []) < len(b1.get("misses") or [])
               and not (b2.get("truncated") and not b1.get("truncated")))
     win = b2 if better else b1
+    if b2.get("cancelled"):
+        win["cancelled"] = True
     win["retry"] = dict(info, took=2 if better else 1)
     t1, t2 = b1.get("latency_s") or 0, b2.get("latency_s") or 0
     if isinstance(t1, (int, float)) and isinstance(t2, (int, float)):
@@ -3155,12 +2938,16 @@ def site_result(text, files=None, assets=None):
     结构和素材由模板保证，所以速度快、质量稳定；文案是示例，浮窗仍会当成网页结果展示并允许回写。"""
     from site_template import build_site_page, audit_site
     t0 = time.time()
-    code, notes = build_site_page(text, clean_assets(assets), files or {})
-    LAST_WEB.update({"code": code, "mode": "site", "ts": time.time(),
-                     "assets": clean_assets(assets)})
-    return {"ok": True, "code": code, "latency_s": round(time.time() - t0, 2),
-            "model": "企业门户模板", "kind": "template", "truncated": False, "cancelled": False,
-            "misses": audit_site(text, code), "adds": {}, "hints": 0, "plan": {},
+    clean = clean_assets(assets)
+    code, notes = build_site_page(text, clean, files or {})
+    return _template_result("site", "企业门户模板", code, notes, clean, files, t0, audit_site(text, code))
+
+
+def _template_result(mode, label, code, notes, assets, files, started, misses):
+    LAST_WEB.update(code=code, mode=mode, ts=time.time(), assets=assets, files=files or {})
+    return {"ok": True, "code": code, "latency_s": round(time.time() - started, 2),
+            "model": label, "kind": "template", "truncated": False, "cancelled": False,
+            "misses": misses, "adds": {}, "hints": 0, "plan": {},
             "compile": {"state": "skip", "errors": [], "warnings": []},
             "segments": 1, "refs": [], "notes": notes or []}
 
@@ -3172,49 +2959,69 @@ def vuedemo_result(text, files=None, assets=None):
     t0 = time.time()
     clean = clean_assets(assets)
     code, notes = build_vue3_demo_page(text, clean, files or {})
-    LAST_WEB.update({"code": code, "mode": "vuedemo", "ts": time.time(), "assets": clean})
-    return {"ok": True, "code": code, "latency_s": round(time.time() - t0, 2),
-            "model": "Vue 3 演示模板", "kind": "template", "truncated": False, "cancelled": False,
-            "misses": [], "adds": {}, "hints": 0, "plan": {},
-            "compile": {"state": "skip", "errors": [], "warnings": []},
-            "segments": 1, "refs": [], "notes": notes or []}
+    return _template_result("vuedemo", "Vue 3 演示模板", code, notes, clean, files, t0, [])
+
+
+TEMPLATE_RENDERERS = {"site": site_result, "vuedemo": vuedemo_result}
+if {spec.renderer for spec in MODES.values() if spec.renderer} != TEMPLATE_RENDERERS.keys():
+    raise ValueError("模板模式与渲染器不匹配")
 
 
 def do_generate(mode, text, files=None, auto_retry=True, names=None, base=None, mockup=None,
-                boxspec=None, stack=None, assets=None):
-    if mode == "site":
-        return site_result(text, files, assets)
-    if mode == "vuedemo":
-        return vuedemo_result(text, files, assets)
+                boxspec=None, stack=None, assets=None, *, emit=None):
+    """模板、固定答案、拼装、题库及重试共用一条路径。只有模型推理区分流式与同步。"""
+    if MODES[mode].renderer:
+        build = TEMPLATE_RENDERERS[MODES[mode].renderer]
+        result = attach_site_plan(build(text, files, assets), text, assembled=True)
+        if emit is not None:
+            emit(result["code"])
+        return result
     literal = simple_return(mode, text) or fixed_output(mode, text)
     if literal:
+        if emit is not None:
+            emit(literal)
         return finish(mode, text, literal, 0, False, [])
     if assembler is not None:
         built, used = assembler.try_build(mode, text, names, base=base, mockup=mockup,
                                           boxspec=boxspec, stack=stack)
         if built:
             ensure_box_runtime(boxspec, used)
+            if emit is not None:
+                emit(built)
             result = finish(mode, text, built, 0, False, [],
-                            names=names if names is not None else used)
+                            names=names if names is not None else used, files=files, assets=assets)
             result["model"] = _build_label()
-            return result
+            return attach_site_plan(result, assembler.topic_only(text), assembled=True)
     if mode == "qa":
-        result = _qa_drill_result(text)
+        result = _qa_drill_result(text, emit)
         if result:
             return result
-    b1 = gen_round(mode, text, files, names, assets)
-    t2 = retry_text(text, b1) if auto_retry else ""
-    if not t2:
-        return b1
-    return pick_round(b1, gen_round(mode, t2, files, names, assets))
+
+    CANCEL["on"] = False
+
+    def run_round(prompt):
+        return gen_round(mode, prompt, files, names, assets, emit=emit)
+
+    first = run_round(text)
+    if mode in SITE_MODES:
+        attach_site_plan(first, text)
+    retry = retry_text(text, first) if auto_retry else ""
+    if not retry:
+        return first
+    if emit is not None and emit("\n\n<!-- 上一版漏了几条，后端自动按漏项补做第二轮 -->\n") is False:
+        return dict(first, cancelled=True)
+    best = pick_round(first, run_round(retry))
+    if mode in SITE_MODES and best is not first:
+        attach_site_plan(best, text)
+    if mode in WEBISH and best.get("ok"):
+        LAST_WEB["code"] = best["code"]
+    return best
 
 
 REWRITE_SYSTEM = ("你是一名严谨的代码修改老师。只改学生指定的那一小段代码，其余代码一行不动。"
                   "只输出替换这段的新代码本身，不要输出整份文件，不要解释，不要代码围栏。")
 REWRITE_SYSTEM_FULL = ("你是一名严谨的代码修改老师。修改用户给出的完整代码，然后输出修改后的完整代码。"
                        "只改要求的地方，其余部分原样保留。不要解释，不要代码围栏。")
-FENCE_LANG = {"c": "c", "web": "html", "web_plain": "html", "web_split": "html",
-              "css": "css", "js": "js"}
 
 
 def rewrite_prompt(mode, text, code, target, instruction):
@@ -3317,93 +3124,10 @@ def do_rewrite(mode, text, code, target, instruction="", files=None, names=None,
             "latency_s": round(time.time() - t0, 1), "model": AI["model"]}
 
 
-def stream_round(mode, text, emit, files=None, names=None, assets=None):
-    """流式跑一轮(含分段续写): 模型原文逐片交给 emit, emit 返回 False 表示客户端跑了"""
-    import torch
-    from transformers import StoppingCriteriaList, TextIteratorStreamer
-    prompt, hints, refs = build_prompt(mode, text, assets)
-    cap = max_new(mode, text)
-    t0 = time.time()
-    parts, segs = [], 0
-    seed_ids = tok_ids(prompt)
-    truncated = False
-    while True:
-        segs += 1
-        stop = _Stop(_TOK, html=mode in WEBISH)
-        CANCEL["on"] = False
-        streamer = TextIteratorStreamer(_TOK, skip_prompt=True, skip_special_tokens=True)
-        box = {}
-
-        def run(sd=seed_ids, st=stop, strm=streamer):
-            with torch.no_grad():
-                box["out"] = _MODEL.generate(**sd, max_new_tokens=cap, do_sample=False,
-                                             stopping_criteria=StoppingCriteriaList([st]),
-                                             streamer=strm)
-
-        th = threading.Thread(target=run, daemon=True)
-        th.start()
-        buf = []
-        for piece in streamer:
-            if not piece:
-                continue
-            buf.append(piece)
-            if not emit(piece):
-                CANCEL["on"] = True
-                break
-        th.join()
-        out = box.get("out")
-        if out is None:
-            return {"ok": False, "reason": "生成被中断", "latency_s": round(time.time() - t0, 1)}
-        truncated = out.shape[1] - seed_ids["input_ids"].shape[1] >= cap
-        parts.append("".join(buf))
-        reply = "".join(parts)
-        if (CANCEL["on"] or segs >= 3 or mode not in ("web", "web_plain")
-                or "</html" in reply.lower() or stop.reason == "repeat" or repeat_loop(reply)):
-            break
-        seed_ids = tok_ids(prompt + reply)
-        print("[ai] 流式续写第 %d 段" % (segs + 1))
-    return finish(mode, text, "".join(parts), round(time.time() - t0, 1), truncated, hints,
-                  CANCEL["on"], files, segs, repeat_loop("".join(parts)), refs=refs, names=names, assets=assets)
-
-
 def do_generate_stream(mode, text, emit, files=None, auto_retry=True, names=None, base=None, mockup=None,
                          boxspec=None, stack=None, assets=None):
-    """边生成边把模型原文交给 emit; 收尾返回和 do_generate 同形状的响应体。
-    后处理只能在完整文本上做, 所以流里推的是模型原文, 处理完的整份代码走最后的 done 事件。
-    漏项非空时自动补第二轮(中间推一条分隔说明), 取漏项更少的那轮。"""
-    if mode == "site":
-        result = site_result(text, files, assets)
-        emit(result["code"])
-        return result
-    if mode == "vuedemo":
-        result = vuedemo_result(text, files, assets)
-        emit(result["code"])
-        return result
-    literal = simple_return(mode, text) or fixed_output(mode, text)
-    if literal:
-        emit(literal)
-        return finish(mode, text, literal, 0, False, [])
-    if assembler is not None:
-        built, used = assembler.try_build(mode, text, names, base=base, mockup=mockup,
-                                          boxspec=boxspec, stack=stack)
-        if built:
-            ensure_box_runtime(boxspec, used)
-            emit(built)
-            result = finish(mode, text, built, 0, False, [],
-                            names=names if names is not None else used)
-            result["model"] = _build_label()
-            return result
-    if mode == "qa":
-        result = _qa_drill_result(text, emit)
-        if result:
-            return result
-    b1 = stream_round(mode, text, emit, files, names, assets)
-    t2 = retry_text(text, b1) if auto_retry else ""
-    if not t2:
-        return b1
-    emit("\n\n<!-- 上一版漏了几条，后端自动按漏项补做第二轮 -->\n")
-    b2 = stream_round(mode, t2, emit, files, names, assets)
-    return pick_round(b1, b2)
+    return do_generate(mode, text, files, auto_retry, names, base, mockup, boxspec, stack, assets,
+                       emit=emit)
 
 
 def inline_preview_files(code, files):
@@ -3521,7 +3245,7 @@ def preview_page():
     刷新 meta 只注入在这个预览通道里, 回写到用户文件的代码不带它。"""
     meta = '<meta http-equiv="refresh" content="2">'
     code = inline_preview_files(LAST_WEB["code"], LAST_WEB.get("files") or {})
-    if LAST_WEB.get("mode") in ("site", "vuedemo"):
+    if LAST_WEB.get("mode") in TEMPLATE_RENDERERS:
         meta = ""  # 模板页有轮播/表单交互，预览不自动刷新以免重置状态
     # Vue 页面正式文件引用同目录离线运行库；预览在回环服务里打开，
     # 因此只在预览副本中内联运行库，不改生成代码。
@@ -3556,12 +3280,17 @@ def preview_page():
 def reload_model():
     """模型加载失败（比如内存被挤爆时报 Errno 22）之后，AI["state"] 会永远停在 error，
     浮窗只能干等 60 秒再报“后端启动失败”。给它一个重新加载的入口。"""
-    if AI["state"] == "loading":
-        return {"ok": True, "reloading": False, "state": "loading"}
-    AI["state"] = "loading"
-    AI["error"] = ""
-    threading.Thread(target=load_model, daemon=True).start()
-    return {"ok": True, "reloading": True, "state": "loading"}
+    if not _gen_lock.acquire(blocking=False):
+        return {"ok": False, "reason": "正在生成，稍后再加载"}
+    try:
+        if AI["state"] in ("loading", "ready"):
+            return {"ok": True, "reloading": False, "state": AI["state"]}
+        AI.update(state="loading", error="")
+        provider.unload()
+        threading.Thread(target=load_model, daemon=True).start()
+        return {"ok": True, "reloading": True, "state": "loading"}
+    finally:
+        _gen_lock.release()
 
 
 BOX_AI_TYPES = ("文字", "列表", "导航", "滚动文字")
@@ -3684,18 +3413,8 @@ def parse_box_ai(btype, reply, limit):
 
 
 def _box_ai_gen(system, user, cap):
-    import torch
-    from transformers import StoppingCriteriaList
-    prompt = _TOK.apply_chat_template(
-        [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        add_generation_prompt=True, tokenize=False)
-    ids = tok_ids(prompt)
-    stop = _Stop(_TOK, html=False)
     CANCEL["on"] = False
-    with torch.no_grad():
-        out = _MODEL.generate(**ids, max_new_tokens=cap, do_sample=False,
-                              stopping_criteria=StoppingCriteriaList([stop]))
-    return _TOK.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+    return provider.generate(provider.format_chat(system, user), cap).text
 
 
 def _ai_echo_drop(items, instruction):
@@ -3866,7 +3585,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         route = self.path.split("?")[0]
         if route == "/api/cancel":
-            CANCEL["on"] = True
+            provider.cancel()
             self._send_json({"ok": True, "cancelled": True})
             return
         if route == "/api/shutdown":
@@ -3876,30 +3595,41 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "bye": True})
             threading.Thread(target=self_exit, daemon=True).start()
             return
-        if route == "/api/preview_files":
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                self._send_json(take_preview_files(json.loads(self.rfile.read(n).decode("utf-8"))))
-            except Exception:
-                self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
-            return
-        if route == "/api/preview_assets":
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                self._send_json(take_preview_assets(json.loads(self.rfile.read(n).decode("utf-8"))))
-            except Exception:
-                self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
-            return
         if route == "/api/reload":
             self._send_json(reload_model())
             return
+        if route not in ("/api/preview_files", "/api/preview_assets", "/api/box_ai",
+                         "/api/check", "/api/rewrite", "/api/generate", "/api/generate_stream"):
+            self.send_error(404)
+            return
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 2 * PREVIEW_ASSET_TOTAL:
+                raise ValueError
+            req = json.loads(self.rfile.read(n).decode("utf-8"))
+            if not isinstance(req, dict):
+                raise ValueError
+            for key, kind in (("mode", str), ("text", str), ("src", str), ("files", dict),
+                              ("names", list), ("assets", (list, dict))):
+                if req.get(key) is not None and not isinstance(req[key], kind):
+                    raise ValueError
+        except (ValueError, RecursionError):
+            self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
+            return
+        token = REFS.set(REF_BASE and req.get("refs", True) is not False)
+        try:
+            self._handle_post(route, req)
+        finally:
+            REFS.reset(token)
+
+    def _handle_post(self, route, req):
+        if route == "/api/preview_files":
+            self._send_json(take_preview_files(req))
+            return
+        if route == "/api/preview_assets":
+            self._send_json(take_preview_assets(req))
+            return
         if route == "/api/box_ai":
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                req = json.loads(self.rfile.read(n).decode("utf-8"))
-            except Exception:
-                self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
-                return
             box = req.get("box")
             instruction = str(req.get("instruction") or "").strip()[:300]
             topic = str(req.get("topic") or "").strip()[:300]
@@ -3928,16 +3658,10 @@ class Handler(BaseHTTPRequestHandler):
                 _gen_lock.release()
             return
         if route in ("/api/check", "/api/rewrite"):
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                req = json.loads(self.rfile.read(n).decode("utf-8"))
-            except Exception:
-                self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
-                return
             mode = req.get("mode")
             text = (req.get("text") or "").strip()
             code = str(req.get("code") or "")
-            if mode not in PROMPTS or mode == "qa" or not code.strip():
+            if mode not in FENCE_LANG or not code.strip():
                 self._send_json({"ok": False, "reason": "mode 或 code 缺失"}, 400)
                 return
             files = clean_files(req.get("files"))
@@ -3955,9 +3679,8 @@ class Handler(BaseHTTPRequestHandler):
                     _gen_lock.release()
                 return
             if route == "/api/check":
-                REFS["on"] = REF_BASE and req.get("refs", True) is not False
-                refs = collect_refs(mode, text)
                 try:
+                    refs = collect_refs(mode, text)
                     misses, comp, run, plan, form = check_only(mode, text, code, files, names, refs)
                 except Exception:
                     self._send_json({"ok": False, "reason": traceback.format_exc(limit=3)[:400]}, 500)
@@ -3983,9 +3706,8 @@ class Handler(BaseHTTPRequestHandler):
             if not _gen_lock.acquire(blocking=False):
                 self._send_json({"ok": False, "reason": "上一条还在生成中，请稍候"}, 503)
                 return
-            REFS["on"] = REF_BASE and req.get("refs", True) is not False
-            refs = collect_refs(mode, text)
             try:
+                refs = collect_refs(mode, text)
                 self._send_json(do_rewrite(mode, text, code, target, str(req.get("instruction") or ""),
                                            files, names, refs, offset=offset))
             except Exception:
@@ -3993,18 +3715,9 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 _gen_lock.release()
             return
-        if route not in ("/api/generate", "/api/generate_stream"):
-            self.send_error(404)
-            return
-        try:
-            n = int(self.headers.get("Content-Length", 0))
-            req = json.loads(self.rfile.read(n).decode("utf-8"))
-        except Exception:
-            self._send_json({"ok": False, "reason": "请求格式错误"}, 400)
-            return
         mode = req.get("mode")
         text = (req.get("text") or "").strip()
-        if mode not in set(PROMPTS) | {"site", "vuedemo"} or not text:
+        if mode not in MODES or not text:
             self._send_json({"ok": False, "reason": "mode 或 text 缺失"}, 400)
             return
         # 填空/改错卷面的骨架：浮窗把注释块下面的正文一起送上来，常规题不会并进去
@@ -4013,16 +3726,11 @@ class Handler(BaseHTTPRequestHandler):
         if boxes and (assembler is None or not isinstance(req.get("boxspec"),dict) or not req["boxspec"].get("boxes")):
             self._send_json({"ok":False,"reason":"缺少盒模型布局"},400)
             return
-        if not boxes and mode not in ("site", "vuedemo") and AI["state"] != "ready":
+        if not boxes and not MODES[mode].renderer and AI["state"] != "ready":
             self._send_json({"ok": False, "reason": "AI 还没就绪",
                              "state": AI["state"]}, 503)
             return
-        if not _gen_lock.acquire(blocking=False):
-            self._send_json({"ok": False, "reason": "上一条还在生成中，请稍候"}, 503)
-            return
         files = clean_files(req.get("files"))
-        if files:
-            LAST_WEB["files"] = files
         names = clean_names(req.get("names"))
         base = str(req.get("dir") or "")
         mockup = str(req.get("mockup") or "")
@@ -4037,14 +3745,14 @@ class Handler(BaseHTTPRequestHandler):
         stack = str(req.get("stack") or "")
         if stack not in ("html", "vue"):
             stack = None
-        if base and os.path.isdir(base):
-            # 预览页里的相对资源按这份白名单从监听目录取；只认浮窗报过的文件名，不开任意文件读
-            LAST_WEB["dir"] = os.path.abspath(base)
-            LAST_WEB["names"] = names or set()
         assets = clean_assets(req.get("assets"))
-        # 请求体 refs:false 单条停用（做对照用）；环境变量 PCG_REFS=0 是总闸，请求翻不开它
-        REFS["on"] = REF_BASE and req.get("refs", True) is not False
+        if not _gen_lock.acquire(blocking=False):
+            self._send_json({"ok": False, "reason": "上一条还在生成中，请稍候"}, 503)
+            return
         try:
+            if MODES[mode].language == "html":
+                folder = os.path.abspath(base) if base and os.path.isdir(base) else ""
+                LAST_WEB.update(files=files, dir=folder, names=names or set())
             if route == "/api/generate":
                 self._send_json(do_generate(mode, text, files, names=names, base=base, mockup=mockup,
                                             boxspec=boxspec, stack=stack, assets=assets))
@@ -4073,12 +3781,13 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
-    threading.Thread(target=load_model, daemon=True).start()
+    PORT = int(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_PORT
     try:
         srv = Server(("127.0.0.1", PORT), Handler)
     except OSError as e:
         print("[server] port %d unavailable: %s" % (PORT, e))
         print("[server] maybe already running. 浮窗可直接用；无需再开第二个后端。")
         sys.exit(0)
+    threading.Thread(target=load_model, daemon=True).start()
     print("[server] listening on http://127.0.0.1:%d/  (Ctrl+C to stop)" % PORT)
     srv.serve_forever()

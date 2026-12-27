@@ -37,6 +37,17 @@ def check_assets(folder, app):
     with patch.dict(app, _call_stream=lambda data, callback: json.loads(data)):
         body = app["generate_watched"]("明宏集团企业门户", "site", style="site",
                                        watch=watch, assets=assets, refs=False, on_piece=print)
+        import topic_source
+        cpath = folder / "fill.c"
+        source = "int main(void) { return ______; }"
+        cpath.write_text("// 题型：填空\n" + source, encoding="gbk")
+        for label in ("填空", "改错", "常规"):
+            question = "题型：" + label
+            payload = app["generate_watched"](question, "c", style=None, watch=str(cpath),
+                                              assets=[], refs=True, on_piece=print)
+            merged = topic_source.with_src(payload["text"], payload.get("src"))
+            assert ("src" in payload) == (label != "常规")
+            assert (source in merged) == (label != "常规")
     assert body["assets"] == assets and body["refs"] is False
     assert all(isinstance(name, str) for name in body.get("names", []))
     html, _ = site_template.build_site_page(body["text"], body["assets"], body.get("files"))
@@ -81,6 +92,11 @@ def check(folder, with_file):
                         assert bool(tool.winfo_ismapped()) == expanded
                         if expanded:
                             assert tool.winfo_x() + tool.winfo_width() <= tool.master.winfo_width()
+                source = 'const s = "/* 原样 */";\n// http://ok\n'
+                with patch.object(tk.Text, "get", return_value=source), \
+                     patch.object(root, "clipboard_clear"), patch.object(root, "clipboard_append") as copy:
+                    buttons["复制并隐藏"].invoke()
+                    copy.assert_called_once_with(source)
             entered.append(True)
         finally:
             root.destroy()
@@ -94,11 +110,40 @@ def check(folder, with_file):
         check_assets(folder, main.__globals__)
 
 
+def check_offline():
+    # 独立子进程运行。离线引擎会注册进程级网络限制。
+    import offline_app as app
+    app.r.withdraw()
+    try:
+        app.ready = True
+        with patch.object(app.threading.Thread, "start"):
+            for event in (("error", "failed"), ("done", {"cancelled": True, "code": "partial"})):
+                app.put(app.ask, "修改")
+                app.put(app.code, "original")
+                app.start()
+                app.q.put(("piece", "partial"))
+                app.q.put(event)
+                app.poll()
+                assert app.get(app.code) == "original" and not app.versions
+            app.put(app.ask, "修改")
+            app.start()
+            app.q.put(("done", {"code": "final"}))
+            with patch.object(app, "inspect", return_value=""):
+                app.poll()
+                assert app.get(app.code) == "final"
+                app.restore()
+                assert app.get(app.code) == "original"
+    finally:
+        app.r.destroy()
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        for mode in ("default", "file"):
+        for mode in ("default", "file", "offline"):
             subprocess.run([sys.executable, __file__, mode], check=True, timeout=20)
             print(mode, "PASS")
+    elif sys.argv[1] == "offline":
+        check_offline()
     else:
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), sys.argv[1] == "file")

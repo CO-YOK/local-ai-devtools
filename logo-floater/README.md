@@ -7,6 +7,7 @@ py -3.12 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
 npm ci --ignore-scripts --prefix vscode-extension
 py -3.12 vscode-extension\build_vsix.py
+node vscode-extension\test_studio.js
 ~~~
 
 在 VS Code 中从 VSIX 安装生成的扩展，将 logoFloater.toolDir 设为本目录的绝对路径。

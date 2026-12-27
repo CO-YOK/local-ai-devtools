@@ -1,4 +1,5 @@
 {
+  "provider": "transformers",
   "python": "ai/py312/python.exe",
   "model_dir": "ai/model",
   "device": "cpu",

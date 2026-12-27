@@ -9,6 +9,8 @@
 存储各留原样（知识库 md 好手写，题库 jsonl 好放代码），统一发生在读进来之后。
 想换 embedding：只改 _rank 的打分，契约和注入协议都不动。
 """
+from collections import Counter
+from functools import lru_cache
 import json
 import math
 import os
@@ -139,23 +141,28 @@ def _signature(src):
     p = src["path"]
     if os.path.isdir(p):
         items = []
-        for n in sorted(os.listdir(p)):
-            if n.endswith(".md") and not n.lower().startswith("readme"):
-                fp = os.path.join(p, n)
-                st = os.stat(fp)
-                items.append((fp, int(st.st_mtime), st.st_size))
-        return tuple(items)
+        with os.scandir(p) as files:
+            for file in files:
+                if file.name.endswith(".md") and not file.name.lower().startswith("readme"):
+                    try:
+                        st = file.stat()
+                    except FileNotFoundError:
+                        continue
+                    items.append((file.path, st.st_mtime_ns, st.st_size))
+        return tuple(sorted(items))
     if os.path.isfile(p):
         st = os.stat(p)
-        return ((p, int(st.st_mtime), st.st_size),)
+        return ((p, st.st_mtime_ns, st.st_size),)
     return ()
 
 
-def _load_raw(source=None):
+def _load_raw(source=None, use=None):
     """内部用：带 _toks 的条目，打分要拿它算向量"""
     docs = []
     for src in SOURCES:
         if source and src["name"] != source:
+            continue
+        if use and use not in src["use"]:
             continue
         sig = _signature(src)
         hit = _CACHE.get(src["name"])
@@ -164,8 +171,8 @@ def _load_raw(source=None):
         else:
             items = READERS[src["format"]](src)
             for e in items:
-                e["_toks"] = tokenize(" ".join([e["topic"], e["title"], e["tags"],
-                                                e["text"], " ".join(e["points"])]))
+                e["_toks"] = tuple(tokenize(" ".join([e["topic"], e["title"], e["tags"],
+                                                e["text"], " ".join(e["points"])])))
             _CACHE[src["name"]] = (sig, items)
         docs.extend(items)
     return docs
@@ -181,29 +188,19 @@ def load_bank():
     return load("bank")
 
 
-def _vecs(docs, idf=None):
-    df = {}
-    for d in docs:
-        for t in set(d["_toks"]):
-            df[t] = df.get(t, 0) + 1
-    n = len(docs)
-    if idf is None:
-        idf = {t: math.log((n + 1.0) / (c + 1.0)) + 1.0 for t, c in df.items()}
-    vecs = []
-    for d in docs:
-        tf = {}
-        for t in d["_toks"]:
-            tf[t] = tf.get(t, 0) + 1
-        v = {t: (1.0 + math.log(c)) * idf.get(t, 1.0) for t, c in tf.items()}
-        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
-        vecs.append({t: x / norm for t, x in v.items()})
-    return vecs, idf
+@lru_cache(maxsize=4)
+def _vecs(corpus):
+    """按筛选后的分词序列复用向量，条目增删、改词或换序都会重新计算。"""
+    df = Counter()
+    for tokens in corpus:
+        df.update(set(tokens))
+    n = len(corpus)
+    idf = {t: math.log((n + 1.0) / (c + 1.0)) + 1.0 for t, c in df.items()}
+    return [_vector(tokens, idf) for tokens in corpus], idf
 
 
-def _query_vec(text, idf):
-    tf = {}
-    for t in tokenize(text):
-        tf[t] = tf.get(t, 0) + 1
+def _vector(tokens, idf):
+    tf = Counter(tokens)
     v = {t: (1.0 + math.log(c)) * idf.get(t, 1.0) for t, c in tf.items()}
     norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
     return {t: x / norm for t, x in v.items()}
@@ -233,24 +230,17 @@ def search(query, use=None, kind=None, source=None, top_k=None, budget=None, min
         return []
     srcs = [s for s in SOURCES if (not source or s["name"] == source)
             and (not use or use in s["use"])]
-    docs = []
-    for e in _load_raw():
-        if not any(e["source"] == s["name"] for s in srcs):
-            continue
-        if use and use not in e["use"]:
-            continue
-        if kind and e["kind"] and e["kind"] != kind:
-            continue
-        docs.append(e)
+    docs = [e for e in _load_raw(source, use)
+            if (not use or use in e["use"]) and (not kind or not e["kind"] or e["kind"] == kind)]
     if not docs:
         return []
-    vecs, idf = _vecs(docs)
+    vecs, idf = _vecs(tuple(d["_toks"] for d in docs))
     cap = top_k if top_k is not None else max(s["top_k"] for s in srcs)
     room = budget if budget is not None else max(s["budget"] for s in srcs)
     floor = min_score if min_score is not None else max(s["min_score"] for s in srcs)
     out, used = [], 0
     concepts = concept_ids(query) if use == "qa" else set()
-    ranked = _rank(_query_vec(query, idf), docs, vecs, len(docs), 0 if concepts else floor)
+    ranked = _rank(_vector(tokenize(query), idf), docs, vecs, len(docs), 0 if concepts else floor)
     if concepts:
         ranked = [(max(score, 0.56) if d["id"] in concepts else score, d) for score,d in ranked]
         ranked = sorted((pair for pair in ranked if pair[0] >= floor),key=lambda pair:-pair[0])

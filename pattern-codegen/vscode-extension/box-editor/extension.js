@@ -74,14 +74,19 @@ function openPanel(dir) {
         cspSource: webview.cspSource,
         init: { dir: dir || '' }
     });
-    webview.onDidReceiveMessage(onMessage);
-    p.onDidDispose(() => { panel = null; });
+    webview.onDidReceiveMessage(m => onMessage(m, p));
+    p.onDidDispose(() => {
+        if (panel !== p) return;
+        panel = null;
+        for (const finish of specWaiters.values()) finish(null);
+        specWaiters.clear();
+    });
     panel = p;
     if (dir) rememberDir(dir);
 }
 
-async function onMessage(m) {
-    if (!m || typeof m !== 'object' || !panel) return;
+async function onMessage(m, owner) {
+    if (!m || typeof m !== 'object' || panel !== owner) return;
     if (m.type === 'designLogo') {
         try { await vscode.commands.executeCommand('logoFloater.design', String(m.brand || '').slice(0,32)); }
         catch { vscode.window.showErrorMessage('请安装 Logo 浮窗 0.2.0 或更高版本'); }
@@ -96,9 +101,11 @@ async function onMessage(m) {
             } else {
                 data = host.handleApi(m.url, m.method, m.body);
             }
-            panel.webview.postMessage({ type: 'fetchResult', id: m.id, data: data });
+            if (panel !== owner) return;
+            owner.webview.postMessage({ type: 'fetchResult', id: m.id, data: data });
         } catch (e) {
-            panel.webview.postMessage({
+            if (panel !== owner) return;
+            owner.webview.postMessage({
                 type: 'fetchResult', id: m.id, error: String((e && e.message) || e)
             });
         }

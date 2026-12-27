@@ -11,6 +11,8 @@
 老内核（360 兼容模式）也能正常显示。
 """
 import json
+from html import escape
+from site_plan import SitePlan
 import os
 import re
 
@@ -133,6 +135,19 @@ def _nav_items(topic):
             seen.add(n)
             out.append(n)
     return out, blank, newwin, reload_
+
+
+def _portal_nav(topic, count=None):
+    plan = SitePlan.parse(topic)
+    items, _, newwin, reload_ = _nav_items(topic)
+    if count:
+        items = (items + FILLER_NAV)[:count]
+    out = []
+    for label in plan.navigation(items):
+        fallback = ("", "") if label == reload_ else ("#", ' target="_blank"' if label == newwin else "")
+        href, attrs = plan.links.get(label, ("#", "") if plan.labels or plan.links else fallback)
+        out.append(f'<li><a href="{href}"{attrs}>{escape(label)}</a></li>')
+    return out
 
 
 def _owner(topic):
@@ -382,15 +397,7 @@ def _col_html(cdef):
 
 def build_portal(topic, names=None, content=None):
     content = content or _content(topic)
-    items, blank, newwin, reload_ = _nav_items(topic)
-    nav = []
-    for n in items:
-        if n == newwin:
-            nav.append('<li><a href="#" target="_blank">%s</a></li>' % n)
-        elif n == reload_:
-            nav.append('<li><a href="">%s</a></li>' % n)
-        else:
-            nav.append('<li><a href="#">%s</a></li>' % n)
+    nav = _portal_nav(topic)
     track = "".join(_ph("滚动图片 %d（请替换）" % (i + 1)) for i in range(4)) * 2
     setw = 4 * 190
     cols = "\n".join(_col_html(c) for c in content["cols"])
@@ -765,17 +772,7 @@ def build_portal_spec(spec, topic, names=None, content=None):
     foot = spec["footer"]
     seps = spec.get("seps") or []
 
-    items, blank, newwin, reload_ = _nav_items(topic)
-    items = (items + DEFAULT_NAV)[:len(nav["items"])] or DEFAULT_NAV[:len(nav["items"])]
-    nav_html = []
-    for n in items:
-        if n == newwin:
-            nav_html.append('<li><a href="#" target="_blank">%s</a></li>' % n)
-        elif n == reload_:
-            nav_html.append('<li><a href="">%s</a></li>' % n)
-        else:
-            nav_html.append('<li><a href="#">%s</a></li>' % n)
-
+    nav_html = _portal_nav(topic, len(nav["items"]))
     col_html = []
     ccols = content["cols"]
     for i, col in enumerate(cols["cols"]):

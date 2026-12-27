@@ -13,7 +13,13 @@ import threading
 import subprocess
 import shutil
 from vue_assets import ensure_vue_runtime
-from runtime_settings import backend_python, ensure_config
+from feature_registry import (HTML_EXTS, JS_EXTS, IMAGE_EXTS, STYLE_NAME, MODES,
+                              MODE_BY_STYLE, lang_by_ext)
+from topic_source import (parse_topic, extract_topic, watched_body, needs_source,
+                          _sibling_topic_comment)
+from runtime_settings import (backend_python, set_runtime_device, read_floater, FLOATER_DEFAULTS,
+                              FLOATER_CFG as CONFIG_PATH, SERVER_URL as SERVER)
+from file_store import DocumentStore, atomic_write, detect_enc, read_source, write_json
 import difflib
 import assist
 import base64
@@ -52,9 +58,7 @@ except Exception:
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace") if hasattr(sys.stdout, "buffer") else sys.stdout
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(TOOL_DIR, "ai浮窗_config.json")
-SERVER = "http://127.0.0.1:9431"
-VERSION_STAMP = "v1.0"   # VERSION.txt 读不到时的兜底；改版本戳时与 VERSION.txt 首行一起改
+VERSION_STAMP = "v1.2"   # VERSION.txt 读不到时的兜底；改版本戳时与 VERSION.txt 首行一起改
 
 
 def read_version():
@@ -73,22 +77,6 @@ LAST_MODEL = ""          # 后端这次用的是哪条路（模型 / 拼装器 /
 LAST_FORM = ""           # 后端判成的题型：plain / fill / fix
 LAST_RUN = {}            # 后端这次的运行验收结果
 
-DEFAULT_CFG = {
-    "watch_file": "",
-    "alpha": 1.0,
-    "hotkey_hint": "Alt+Q",
-    "style": "css",
-    "auto_replace": True,
-    "dot_position": "",
-    "online_enhance": False,
-    "online_base_url": "https://api.deepseek.com",
-    "online_model": "deepseek-chat",
-    "online_budget_cny": 10.0,
-    "pos": [120, 120],
-    "size": [780, 720],
-    "refs_on": True
-}
-
 HOTKEYS = [
     ("Alt+Q", 0x1, 0x51),          # MOD_ALT, VK_Q
     ("Ctrl+Alt+G", 0x3, 0x47),     # MOD_CONTROL|MOD_ALT, VK_G
@@ -105,55 +93,21 @@ def log_err(msg):
 
 
 def load_cfg():
-    cfg = dict(DEFAULT_CFG)
     try:
-        with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
-            cfg.update(json.load(f))
-    except Exception as e:
-        log_err("load_cfg 失败，用默认值: " + repr(e)[:200])
-    return cfg
+        return read_floater(CONFIG_PATH)
+    except (ValueError, OSError) as exc:
+        log_err("load_cfg 失败，用默认值: " + str(exc)[:200])
+        return dict(FLOATER_DEFAULTS)
 
 
 def save_cfg(cfg):
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=1)
-    except Exception as e:
-        log_err("save_cfg 失败: " + repr(e)[:200])
+        write_json(CONFIG_PATH, cfg)
+    except (ValueError, OSError, TypeError) as exc:
+        log_err("save_cfg 失败: " + repr(exc)[:200])
 
 
-def read_source(path):
-    """VS2019 常见 GBK / UTF-8 双兼容读取"""
-    with open(path, "rb") as f:
-        raw = f.read()
-    for enc in ("utf-8-sig", "utf-8", "gbk"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("gbk", errors="replace")
-
-
-HTML_EXTS = (".html", ".htm")
-JS_EXTS = (".js", ".mjs")
-STYLE_NAME = {"css": "HTML+CSS", "plain": "纯 HTML", "split": "外链分文件", "vue": "Vue 2",
-              "vue3": "Vue 3", "vuedemo": "Vue 配套页", "site": "企业模板·多行业", "boxes": "盒模型"}
-LABEL_STYLE = {v: k for k, v in STYLE_NAME.items()}
-MODE_BY_STYLE = {"css": "web", "plain": "web_plain", "split": "web_split", "vue": "web",
-                 "vue3": "web", "vuedemo": "vuedemo", "site": "site", "boxes": "web"}
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif")
 ASSET_SIG_EXTS = IMAGE_EXTS + (".psd",)      # 素材变化检测也看 PSD，以便自动导出
-
-
-def lang_by_ext(ext):
-    e = ext.lower()
-    if e in HTML_EXTS:
-        return "html"
-    if e == ".css":
-        return "css"
-    if e in JS_EXTS:
-        return "js"
-    return "c"
 
 
 def runtime_for_code(code):
@@ -192,9 +146,6 @@ def sibling_files(path, limit=6, cap=200000):
     return out
 
 
-IMG_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".ico")
-
-
 def sibling_names(path, limit=200, depth=2):
     """把监听文件同目录（含一层子目录）的文件名报给后端：图片要不要保留、引用在不在都靠这份清单。
     只报名字不读内容，后端也就不会去读盘。"""
@@ -209,7 +160,7 @@ def sibling_names(path, limit=200, depth=2):
         if level >= depth:
             dirs[:] = []
         for n in sorted(files):
-            if not n.lower().endswith((".css", ".js", ".mjs", ".html", ".htm") + IMG_EXT):
+            if not n.lower().endswith((".css", ".js", ".mjs", ".html", ".htm") + IMAGE_EXTS):
                 continue
             out.append((n if rel == "." else os.path.join(rel, n)).replace("\\", "/"))
             if len(out) >= limit:
@@ -409,125 +360,6 @@ def update_preview_from_file(path, code):
     return False
 
 
-def _collect_block(lines, i, first, closer, star=False):
-    """first 是开注释那行、注释符后面的内容; 从 lines[i] 起续行, 直到某行含 closer 为止。
-    返回 (注释正文各行以 \\n 拼接, 续行消耗的行数); 没闭合就一直吃到文件尾"""
-    j = first.find(closer)
-    if j >= 0:
-        return first[:j], 0
-    parts = [first]
-    used = 0
-    for raw in lines[i:]:
-        used += 1
-        s = raw.strip()
-        j = s.find(closer)
-        if j >= 0:
-            s = s[:j]
-        if star:
-            s = re.sub(r"^\*\s?", "", s)
-        parts.append(s)
-        if j >= 0:
-            break
-    return "\n".join(parts), used
-
-
-def parse_topic(text, ext):
-    """从文件开头找第一处注释当题面, 注释语法决定类型:
-    <!-- --> → html;  // 或 /* */ → 按扩展名(.html/.htm 为 html, 其余为 c)。
-    空行、# 预处理行、<!DOCTYPE>/<?xml 行会被跳过; 题面可跨多行。
-    // 写法: 续行以 // 开头; 网页文件里 // 不是真注释, 首行有 // 后面不带 // 的文字行也算题面,
-    直到遇到标签(<)为止(兼容 "//1. xxx / 2. xxx //" 这种首尾包一层 // 的写法);
-    C 文件里不带 // 的续行只认 "2. xxx" 这种编号行(不可能是代码), 其余视为代码开始。
-    返回 (题面, 说明, 类型, 注释块结束行号, 注释块原文); 题面为空时说明里写原因, 结束行号为 0"""
-    lang = lang_by_ext(ext)
-    lines = text.splitlines()
-    i, n = 0, len(lines)
-    while i < n:
-        s = lines[i].strip()
-        i += 1
-        if not s or s.startswith("#") or re.match(r"<\?xml|<!doctype", s, re.I):
-            continue
-        start = i - 1
-        if s.startswith("<!--"):
-            body, used = _collect_block(lines, i, s[4:], "-->")
-            kind, head_end = "html", i + used
-        elif s.startswith("/*"):
-            body, used = _collect_block(lines, i, s[2:], "*/", star=True)
-            kind, head_end = lang, i + used
-        else:
-            m = re.match(r"//+\s?(.*)", s)
-            if not m:
-                return "", "文件开头不是题面注释（当前是: " + s[:30] + "）", lang, 0, ""
-            parts = [m.group(1)]
-            while i < n:
-                t = lines[i].strip()
-                m2 = re.match(r"//+\s?(.*)", t)
-                if m2:
-                    parts.append(m2.group(1))
-                elif t and t[0] not in "<#" and not t.startswith("/*") and (
-                        lang == "html" or re.match(r"\d{1,2}\s*[.、．)）:：](?!\d)", t)):
-                    parts.append(re.sub(r"\s*//+\s*$", "", t))
-                else:
-                    break
-                i += 1
-            body, kind, head_end = re.sub(r"\s*//+\s*$", "", "\n".join(parts)), lang, i
-        raw = "\n".join(lines[start:head_end])
-        topic = re.sub(r"^\s*题目[:：]\s*", "", body.strip()).strip()
-        if not topic:
-            return "", "注释是空的，把题面写在注释里", kind, 0, raw
-        return topic, "", kind, head_end, raw
-    return "", "文件是空的", lang, 0, ""
-
-
-def extract_topic(path):
-    ext = os.path.splitext(path)[1].lower()
-    if not os.path.isfile(path):
-        return "", "未绑定 .c/.cpp/.html/.css/.js 文件", lang_by_ext(ext), 0, ""
-    return parse_topic(read_source(path), ext)
-
-
-def watched_body(path):
-    """注释块下面的正文：填空/改错卷面的原始代码就搁在这儿，后端要拿它对齐骨架。
-    常规题后端自己会忽略这段，所以 .c 一律送也无害。"""
-    if not path or not os.path.isfile(path):
-        return ""
-    ext = os.path.splitext(path)[1].lower()
-    if ext not in (".c", ".cpp", ".cc", ".h"):
-        return ""
-    body_text = read_source(path)
-    topic, note, lang, head_end, raw_head = parse_topic(body_text, ext)
-    if not head_end:
-        return ""
-    return "\n".join(body_text.splitlines()[head_end:]).strip()
-
-
-def _sibling_topic_comment(path):
-    """找一个同目录 HTML 文件，读取它开头第一段题面注释（只用于补回被丢掉的题面）。"""
-    base = os.path.dirname(os.path.abspath(path))
-    own = os.path.basename(path).lower()
-    try:
-        names = sorted(os.listdir(base))
-    except OSError:
-        return "", ""
-    # 优先 model/index，其次其它 HTML，避免碰巧拿到别的课本题面
-    names.sort(key=lambda n: (0 if n.lower() == "model.html" else 1 if n.lower() == "index.html" else 2, n.lower()))
-    for name in names:
-        if name.lower() == own or not name.lower().endswith(HTML_EXTS):
-            continue
-        fp = os.path.join(base, name)
-        try:
-            if not os.path.isfile(fp) or os.path.getsize(fp) > 2 * 1024 * 1024:
-                continue
-            raw = open(fp, "rb").read()
-        except OSError:
-            continue
-        topic, note, lang, head_end, block = parse_topic(
-            raw.decode(detect_enc(raw), errors="replace"), os.path.splitext(name)[1].lower())
-        if topic and not note and block.lstrip().startswith("<!--"):
-            return block.strip(), name
-    return "", ""
-
-
 def repair_missing_topic_comment(path):
     """当前 HTML 开头没有题面注释时，从同目录页面借回同一段题面注释（写前备份）。
 
@@ -553,14 +385,14 @@ def repair_missing_topic_comment(path):
     except UnicodeDecodeError:
         text = raw.decode("utf-8", errors="replace")
         enc = "utf-8"
-    backup_file(path, raw, tag="补题面前-")
+    if not documents.backup(path, raw, tag="补题面前-"):
+        return ""
     new_text = block + "\n" + text.lstrip("\ufeff")
     try:
-        with open(path, "w", encoding=enc, newline="") as f:
-            f.write(new_text)
-    except (UnicodeEncodeError, LookupError):
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(new_text)
+        data = new_text.encode(enc)
+    except UnicodeEncodeError:
+        data = new_text.encode("utf-8")
+    atomic_write(path, data, expected=raw)
     log_err("当前文件开头没有题面注释，已从 %s 自动补回题面注释" % source_name)
     return source_name
 
@@ -623,199 +455,27 @@ def qa_history_question(topic, is_screenshot=False, hint=""):
 
 
 BACKUP_DIR = os.path.join(TOOL_DIR, "ai浮窗_backup")
-INDEX_PATH = os.path.join(BACKUP_DIR, "index.json")
+documents = DocumentStore(BACKUP_DIR, log_err)
 
 
-def _load_index():
-    """备份索引 [{name, path, tag, time}]；备份文件已经不存在的条目顺手剔掉"""
+def backend_health():
     try:
-        with open(INDEX_PATH, encoding="utf-8") as f:
-            rows = json.load(f)
-    except Exception:
-        return []
-    return [r for r in rows if isinstance(r, dict) and r.get("name") and r.get("path")
-            and os.path.isfile(os.path.join(BACKUP_DIR, str(r["name"])))]
-
-
-def _save_index(rows):
-    try:
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        with open(INDEX_PATH, "w", encoding="utf-8") as f:
-            json.dump(rows[-200:], f, ensure_ascii=False, indent=1)
-    except Exception as e:
-        log_err("备份索引写失败: " + repr(e)[:200])
-
-
-def detect_enc(raw):
-    """和 read_source 同一判定顺序, 返回可直接用于 encode 的编码名(保留 BOM)"""
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return "utf-8-sig"
-    try:
-        raw.decode("utf-8")
-        return "utf-8"
-    except UnicodeDecodeError:
-        return "gbk"
-
-
-def html_comment_head(head, nl):
-    """网页文件里的 // 或 /* */ 题面不是真注释，会整段显示在页面上；回写时统一改成 <!-- -->。
-    已经是 <!-- 的不动，认不出题面注释的也不动。"""
-    lines = head.splitlines()
-    start = None
-    for i, l in enumerate(lines):
-        s = l.strip()
-        if not s or s.startswith("#") or re.match(r"<\?xml|<!doctype", s, re.I):
-            continue
-        start = i
-        break
-    if start is None:
-        return head
-    first = lines[start].strip()
-    if first.startswith("<!--") or not (first.startswith("//") or first.startswith("/*")):
-        return head
-    body = []
-    for l in lines[start:]:
-        t = l.strip()
-        t = re.sub(r"^//+\s?", "", t)
-        t = re.sub(r"^/\*+\s?", "", t)
-        t = re.sub(r"\s*\*+/$", "", t)
-        body.append(t)
-    while body and not body[-1]:
-        body.pop()
-    if not body:
-        return head
-    pre = "".join(x + nl for x in lines[:start])
-    return pre + "<!--" + nl + nl.join(body) + nl + "-->" + nl
-
-
-def write_back(path, head_end, lang, code, force=False):
-    """注释块后面已有完整代码时, 用新代码替换注释块之后的全部内容, 替换前备份旧文件。
-    保留注释块及其前面(空行/#include/DOCTYPE)原样; 代码开头与头部重复的行(DOCTYPE、#include)去掉;
-    行尾、编码跟原文件。force=True 时即使注释下没有完整旧代码也写入（自动替换用，仍先备份）。
-    返回一句说明"""
-    with open(path, "rb") as f:
-        raw = f.read()
-    enc = detect_enc(raw)
-    text = raw.decode(enc)
-    lines = text.splitlines(keepends=True)
-    tail_lines = lines[head_end:]
-    tail = "".join(tail_lines)
-    first = next((l.strip() for l in tail_lines if l.strip()), "")
-    if lang == "html":
-        complete = first.startswith("<") and re.search(r"</\s*html\s*>", tail, re.I)
-    elif lang in ("css", "js"):
-        # 样式/脚本文件：有一对以上完整的花括号就算已经有内容了
-        complete = tail.count("{") >= 1 and tail.count("{") == tail.count("}")
-    else:
-        complete = re.search(r"\bmain\s*\(", tail)
-    if not complete and not force:
-        return "注释下还没有完整代码，没回写"
-    head_set = {l.strip() for l in lines[:head_end]}
-    code_lines = code.splitlines()
-    while code_lines and code_lines[0].strip() in head_set:
-        code_lines.pop(0)
-    nl = "\r\n" if "\r\n" in text else "\n"
-    new_text = "".join(lines[:head_end]) + nl.join(code_lines) + nl
-    if new_text.rstrip("\r\n") == text.rstrip("\r\n"):
-        return "和文件里的代码一样，没改"
-    try:
-        data = new_text.encode(enc)
-    except UnicodeEncodeError:
-        enc, data = "utf-8-sig", new_text.encode("utf-8-sig")
-    name = backup_file(path, raw)
-    if not name:
-        return "备份失败，没回写"
-    with open(path, "wb") as f:
-        f.write(data)
-    log_err("回写 %s (%s)，旧文件备份 %s" % (os.path.basename(path), enc, name or "失败"))
-    return "已回写到文件"
-
-
-def write_back_new_file(path, topic, lang, code):
-    """文件还没有题面注释时：在开头补上题面注释，再写入完整新代码（先备份，沿用编码/行尾）。"""
-    with open(path, "rb") as f:
-        raw = f.read()
-    enc = detect_enc(raw)
-    try:
-        text = raw.decode(enc)
-    except UnicodeDecodeError:
-        enc, text = "utf-8", raw.decode("utf-8", errors="replace")
-    nl = "\r\n" if "\r\n" in text else "\n"
-    topic_text = str(topic or "").replace("\r", " ").replace("\n", " ").strip()
-    if lang == "html":
-        comment = "<!-- 题目：" + topic_text.replace("-->", "—>") + " -->"
-    elif lang in ("css", "js"):
-        comment = "/* 题目：" + topic_text.replace("*/", "* /") + " */"
-    else:
-        comment = "// 题目：" + topic_text
-    new_text = comment + nl + nl.join(code.splitlines()) + nl
-    if new_text.rstrip("\r\n") == text.rstrip("\r\n"):
-        return "和文件里的代码一样，没改"
-    try:
-        data = new_text.encode(enc)
-    except UnicodeEncodeError:
-        enc, data = "utf-8-sig", new_text.encode("utf-8-sig")
-    if not backup_file(path, raw=raw, tag="补题面前-"):
-        return "旧文件备份失败，没回写"
-    try:
-        with open(path, "wb") as f:
-            f.write(data)
-    except OSError as e:
-        return "写入失败：" + str(e)[:80]
-    log_err("回写 %s（补题面注释，%s），旧文件备份已保存" % (os.path.basename(path), enc))
-    return "已回写（并补上题面注释）"
+        with urllib.request.urlopen(SERVER + "/api/health", timeout=3) as response:
+            return json.loads(response.read().decode("utf-8")).get("ai", {})
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def server_up(require_ready=True):
-    try:
-        with urllib.request.urlopen(SERVER + "/api/health", timeout=3) as r:
-            d = json.loads(r.read().decode("utf-8"))
-            state = d.get("ai", {}).get("state", "")
-            return (state == "ready" or not require_ready), state
-    except Exception:
+    info = backend_health()
+    if info is None:
         return False, "off"
-
-
-DEV_PYTHON = {"cpu": os.path.join("ai", "py312", "python.exe"),
-              "cuda": os.path.join("ai", "py312-cuda", "Scripts", "python.exe")}
-RUNTIME_PATH = os.path.join(TOOL_DIR, "ai", "runtime_config.json")
-
-
-def set_runtime_device(device, path=None):
-    """把 ai/runtime_config.json 的 device/python 改成目标设备，返回 (写没写成, 说明)。
-    GPU 环境不存在时直接不写——指到一个不存在的解释器上，后端就连不起来了。
-    环境是否存在一律按配置文件所在的项目根判断（传了 path 就不会碰到真实那份）。"""
-    p = path or RUNTIME_PATH
-    if not path:
-        ensure_config()
-    base = os.path.dirname(os.path.dirname(os.path.abspath(p)))
-    try:
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-    except Exception:
-        d = {"model_dir": "ai/model", "name": ""}
-    want = "cuda" if str(device).upper() == "GPU" else "cpu"
-    py = d.get("python_" + want) or DEV_PYTHON[want]
-    if not os.path.isfile(os.path.join(base, py)):
-        return False, ("没找到 CUDA 环境（%s）。按《迁移部署文档》「想换成 GPU / 更大模型」装好后这里才能切。" % py)
-    d["device"] = want
-    d["python"] = py
-    d.setdefault("name", "")
-    try:
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=1)
-    except Exception as e:
-        return False, "配置写不进去：" + str(e)[:80]
-    return True, ""
+    state = info.get("state", "")
+    return state == "ready" or not require_ready, state
 
 
 def backend_device():
-    """后端真正跑在什么设备上——以 health 为准，不拿配置文件猜"""
-    try:
-        with urllib.request.urlopen(SERVER + "/api/health", timeout=3) as r:
-            return str(json.loads(r.read().decode("utf-8")).get("ai", {}).get("device", ""))
-    except Exception:
-        return ""
+    return str((backend_health() or {}).get("device", ""))
 
 
 def skeleton_text(fname, items, page):
@@ -851,7 +511,7 @@ def make_skeletons(dirpath, plan, page, eol="\n"):
             skip.append(fname)
             continue
         try:
-            with open(p, "w", encoding="utf-8", newline=eol) as f:
+            with open(p, "x", encoding="utf-8", newline=eol) as f:
                 f.write(skeleton_text(fname, items, page))
             made.append(fname)
         except Exception as e:
@@ -890,14 +550,12 @@ def ask_reload():
 
 def backend_tag():
     """状态行里标一下当前是哪个模型、跑在什么设备上"""
-    try:
-        with urllib.request.urlopen(SERVER + "/api/health", timeout=3) as r:
-            a = json.loads(r.read().decode("utf-8")).get("ai", {})
-        name = str(a.get("model", "")).split("/")[-1]
-        m = re.search(r"(\d+(?:\.\d+)?B)", name, re.I)
-        return (m.group(1) if m else name[:16]) + " " + ("GPU" if a.get("device") == "cuda" else "CPU")
-    except Exception:
+    info = backend_health()
+    if not info:
         return ""
+    name = str(info.get("model", "")).split("/")[-1]
+    match = re.search(r"(\d+(?:\.\d+)?B)", name, re.I)
+    return (match.group(1) if match else name[:16]) + " " + dev_label(info.get("device"))
 
 
 def try_start_server():
@@ -927,14 +585,6 @@ def virtual_screen():
     return 0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1)
 
 
-def ocr_cjk_clean(t):
-    """WinRT OCR 会把中文逐字拆开(识别成「课 程 卡 片」), 拼题面前把 CJK 之间的空格并掉。
-    不散字归一化的话, 模型看到的是一堆碎字, 要么照抄成怪样子要么整段忽略。"""
-    t = re.sub(r"(?<=[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\u2018\u2019\u201c\u201d\u2026])"
-               r"\s+(?=[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\u2018\u2019\u201c\u201d\u2026])", "", t)
-    return re.sub(r"\s{2,}", " ", t).strip()
-
-
 class Busy(Exception):
     """后端同一时刻只跑一条生成，第二条拿到的就是 503；单独一个类型才好在 worker 里排队重试"""
 
@@ -953,9 +603,10 @@ def http_fail(e):
 
 
 def generate_watched(topic, mode, *, style, on_piece, watch, assets, refs, mockup=None):
-    web = mode not in ("c", "qa")
+    web = MODES[mode].language in ("html", "css", "js")
     return call_generate(
         topic, mode, style=style, on_piece=on_piece,
+        src=watched_body(watch)[:20000] if mode == "c" and needs_source(topic) else None,
         files=sibling_files(watch) if web else None,
         names=sibling_names(watch) if web else None,
         base_dir=os.path.dirname(os.path.abspath(watch)) if web and watch else None,
@@ -1114,30 +765,6 @@ def cancel_generate():
         return False
 
 
-def backup_file(path, raw=None, tag="", record=True):
-    """把文件当前字节存进 ai浮窗_backup\\(留 40 个), 返回备份文件名; 失败返回空串。
-    record=True 时把「备份名 → 原文件绝对路径」记进 index.json：撤销按完整路径找，
-    不同目录的同名文件不会串；撤销前留的那份不记，所以再点一次是继续往前撤而不是重做。"""
-    try:
-        if raw is None:
-            with open(path, "rb") as f:
-                raw = f.read()
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        name = time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns()) + "-" + tag + os.path.basename(path)
-        with open(os.path.join(BACKUP_DIR, name), "wb") as f:
-            f.write(raw)
-        for old in sorted(x for x in os.listdir(BACKUP_DIR) if x != "index.json")[:-40]:
-            os.remove(os.path.join(BACKUP_DIR, old))
-        if record:
-            rows = _load_index()
-            rows.append({"name": name, "path": os.path.abspath(path), "tag": tag, "time": time.time()})
-            _save_index(rows)
-        return name
-    except Exception as e:
-        log_err("备份失败: " + repr(e)[:200])
-        return ""
-
-
 def make_companion_vue_page(html_path, topic=None):
     """根据当前 HTML 的题面，在同目录生成/替换 Vue 3 配套页 model.html。
     返回 (状态文字, 是否成功)。生成前备份旧 model.html，并自动放置 assets/vue3.js。"""
@@ -1178,11 +805,10 @@ def make_companion_vue_page(html_path, topic=None):
         except OSError as e:
             return str(e) + "，未生成配套页", False
         existed = os.path.exists(target)
-        if existed and not backup_file(target, tag="配套页覆盖前-"):
+        if existed and not documents.backup(target, tag="配套页覆盖前-"):
             return "旧 model.html 备份失败，未覆盖", False
         comment = "<!-- 题目：" + topic.replace("-->", "—>") + " -->\n"
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            f.write(comment + code)
+        atomic_write(target, (comment + code).encode("utf-8"))
         msg = ("已覆盖配套页 model.html（原文件已备份）" if existed else "已生成配套页 model.html")
         if notes:
             msg += " · " + " · ".join(notes[:3])
@@ -1284,11 +910,10 @@ def make_companion_home_page(html_path, topic=None):
         files["index.html"] = ""
         code, notes = build_site_page(site_topic, assets, files)
         existed = os.path.exists(target)
-        if existed and not backup_file(target, tag="配套首页覆盖前-"):
+        if existed and not documents.backup(target, tag="配套首页覆盖前-"):
             return "旧 index.html 备份失败，未覆盖", False
         comment = "<!-- 题目：" + site_topic.replace("-->", "—>") + " -->\n"
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            f.write(comment + code)
+        atomic_write(target, (comment + code).encode("utf-8"))
         msg = ("已覆盖配套首页 index.html（原文件已备份）" if existed else "已生成配套首页 index.html")
         if notes:
             msg += " · " + " · ".join(notes[:3])
@@ -1404,8 +1029,7 @@ def main():
     ctypes.windll.kernel32.CreateMutexW(None, False, "AI浮窗单实例_代码改错_v1")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         # 已有实例: 把要监听的文件(可能为空=仅要求弹出)写进 cmd 文件, 由旧实例接管
-        with open(os.path.join(TOOL_DIR, "ai浮窗_cmd.json"), "w", encoding="utf-8") as f:
-            json.dump({"watch_file": arg_file}, f, ensure_ascii=False)
+        write_json(os.path.join(TOOL_DIR, "ai浮窗_cmd.json"), {"watch_file": arg_file})
         return
     if arg_file:
         cfg["watch_file"] = arg_file
@@ -1421,17 +1045,15 @@ def main():
     except Exception:
         pass
     win.configure(bg="#111927")
-    w, h = cfg.get("size", DEFAULT_CFG["size"])
-    x, y = cfg.get("pos", DEFAULT_CFG["pos"])
+    w, h = cfg.get("size", FLOATER_DEFAULTS["size"])
+    x, y = cfg.get("pos", FLOATER_DEFAULTS["pos"])
     win.geometry(f"{w}x{h}+{x}+{y}")
-    win.minsize(560, 620)      # 7 个网页风格按钮分两行，窗口太小会把新功能按钮挤没
+    win.minsize(560, 620)      # 8 个网页风格按钮分两行，窗口太小会把新功能按钮挤没
 
     mono = tkfont.Font(family="Consolas", size=11)
 
     def copy_and_hide():
-        code = txt.get("1.0", "end").rstrip("\n")
-        if state.get("last_mode") != "qa":      # 问答答案是正文, 按代码剥注释会把句子拆碎
-            code = strip_comments(code, state["lang"])
+        code = txt.get("1.0", "end-1c")
         if not code.strip():
             lbl_status.config(text="没有可复制的代码", fg="#e8a04c")
             return
@@ -1460,14 +1082,6 @@ def main():
         else:
             post(lambda: (btn_srv.config(text="启动失败·重试", state="normal"),
                           lbl_status.config(text="启动失败：手动运行 启动.bat 看黑窗口报错", fg="#e07b6c")))
-
-    def strip_comments(code, lang):
-        code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
-        if lang == "html":
-            code = re.sub(r"<!--.*?-->", "", code, flags=re.S)
-        code = re.sub(r"(?m)^\s*//.*$", "", code)
-        code = re.sub(r"\n{3,}", "\n\n", code)
-        return code.strip("\n")
 
     def do_capture(x, y, w, h):
         lbl_status.config(text="识别中…", fg="#e8a04c")
@@ -1917,7 +1531,7 @@ def main():
 
     def paint_style(v):
         for b in styleSeg.winfo_children():
-            on = LABEL_STYLE.get(b.cget("text")) == v
+            on = b.cget("text") == STYLE_NAME.get(v)
             b.config(bg="#295da9" if on else "#222f43", fg="#ffffff" if on else "#acbbd0")
 
     def pick_style(v):
@@ -1935,10 +1549,7 @@ def main():
                                      + "」，正在按新风格重新生成…", fg="#e8a04c")
             trigger(state["topic"], write=False, force=True, preview_only=True)
 
-    style_choices = (("css", "HTML+CSS"), ("plain", "纯 HTML"), ("split", "外链分文件"),
-                     ("vue", "Vue 2"), ("vue3", "Vue 3"), ("vuedemo", "Vue 配套页"),
-                     ("site", "企业模板·多行业"), ("boxes", "盒模型"))
-    for i, (val, label) in enumerate(style_choices):
+    for i, (val, label) in enumerate(STYLE_NAME.items()):
         btn = tk.Button(styleSeg, text=label, command=lambda v=val: pick_style(v),
                         relief="flat", font=("Microsoft YaHei", 9),
                         padx=6, cursor="hand2")
@@ -2243,7 +1854,7 @@ def main():
             lbl_status.config(text="未绑定文件，没什么可撤销的", fg="#e8a04c")
             return
         full = os.path.abspath(path)
-        rows = _load_index()
+        rows = documents.load_index()
         mine = [r for r in rows
                 if os.path.normcase(str(r["path"])) == os.path.normcase(full)
                 and not str(r.get("tag", "")).startswith("撤销前")]
@@ -2258,13 +1869,16 @@ def main():
         except Exception as e:
             lbl_status.config(text="读备份失败：" + str(e)[:60], fg="#e07b6c")
             return
-        if not backup_file(path, tag="撤销前-", record=False):
+        if not documents.backup(path, tag="撤销前-", record=False):
             lbl_status.config(text="备份失败，已取消撤销")
             return
-        with open(path, "wb") as f:
-            f.write(old)
+        try:
+            atomic_write(path, old)
+        except OSError as exc:
+            lbl_status.config(text="撤销失败：" + str(exc)[:80])
+            return
         if rows:
-            _save_index([r for r in rows if r is not pick])
+            documents.save_index([r for r in rows if r is not pick])
         state["mtime"] = os.path.getmtime(path)
         state["last_code"] = ""
         log_err("撤销回写 %s ← %s" % (os.path.basename(path), pick["name"]))
@@ -2316,7 +1930,7 @@ def main():
         if new_text == text:
             lbl_status.config(text="轮播圆点位置没有变化，未改动", fg="#e8a04c")
             return
-        if not backup_file(path, raw=raw_bytes, tag="换位置前-"):
+        if not documents.backup(path, raw=raw_bytes, tag="换位置前-"):
             lbl_status.config(text="旧文件备份失败，没改轮播位置", fg="#e07b6c")
             return
         try:
@@ -2324,8 +1938,7 @@ def main():
                 data = new_text.encode(enc)
             except UnicodeEncodeError:
                 data = new_text.encode("utf-8-sig")
-            with open(path, "wb") as f:
-                f.write(data)
+            atomic_write(path, data, expected=raw_bytes)
         except OSError as exc:
             lbl_status.config(text="写入轮播新位置失败：" + str(exc)[:80], fg="#e07b6c")
             return
@@ -2408,7 +2021,7 @@ def main():
         if new_html == old_text:
             lbl_status.config(text="内容没有变化，未改动文件", fg="#e8a04c")
             return False
-        if not backup_file(path, raw=raw_bytes, tag=tag):
+        if not documents.backup(path, raw=raw_bytes, tag=tag):
             lbl_status.config(text="旧文件备份失败，未改动文件", fg="#e07b6c")
             return False
         try:
@@ -2416,8 +2029,7 @@ def main():
                 data = new_html.encode(enc)
             except UnicodeEncodeError:
                 data = new_html.encode("utf-8-sig")
-            with open(path, "wb") as f:
-                f.write(data)
+            atomic_write(path, data, expected=raw_bytes)
         except OSError as exc:
             lbl_status.config(text="写入失败：" + str(exc)[:80], fg="#e07b6c")
             return False
@@ -3030,12 +2642,11 @@ def main():
             except Exception as exc:
                 err.set("读取历史版本失败：" + str(exc)[:70])
                 return
-            if not backup_file(path, tag="恢复历史前-"):
+            if not documents.backup(path, tag="恢复历史前-"):
                 err.set("当前文件备份失败，未恢复")
                 return
             try:
-                with open(path, "wb") as f:
-                    f.write(old)
+                atomic_write(path, old)
             except OSError as exc:
                 err.set("恢复失败：" + str(exc)[:70])
                 return
@@ -3169,7 +2780,7 @@ def main():
             topic, note, lang, head_end, raw = parse_topic(full, os.path.splitext(watch)[1].lower())
             body = "\n".join(full.splitlines()[head_end:])
             mode = lang if lang in ("c", "css", "js") else MODE_BY_STYLE.get(state["style"], "web")
-            return topic, ("web" if mode in ("site","vuedemo") else mode), body, os.path.getmtime(watch), watch
+            return topic, ("web" if MODES[mode].renderer else mode), body, os.path.getmtime(watch), watch
         if state.get("last_code") and state.get("last_mode") not in ("", "qa"):
             return (state.get("last_topic") or "", state["last_mode"], state["last_code"],
                     state.get("mtime"), "")
@@ -3718,8 +3329,8 @@ def main():
             qa_domain, topic = parse_qa_command(topic, qa_domain)
             topic = "【问答领域：" + qa_domain + "】\n" + topic
         state["last_mode"] = mode
-        style = state["style"] if (mode.startswith("web") or mode in ("site", "vuedemo")) else None
-        is_html = mode.startswith("web") or mode in ("site", "vuedemo")
+        is_html = MODES[mode].language == "html"
+        style = state["style"] if is_html else None
         is_qa = mode == "qa"
         extra = "" if is_qa else (state.get("extra") or "").strip()
         sent = topic + "\n\n追加要求（必须做到）：\n" + extra if extra else topic
@@ -3875,7 +3486,7 @@ def main():
                     post(lambda a=online_answer, s=done_online, c=color_online:
                          show_result(a, s, c))
                     return
-            template_mode = mode in ("site", "vuedemo") or style == "boxes"
+            template_mode = bool(MODES[mode].renderer) or style == "boxes"
             ok, st = server_up(require_ready=not template_mode)
             if not ok:
                 post(lambda: lbl_status.config(text="后端未就绪（" + st + "），正在尝试启动…", fg="#e8a04c"))
@@ -4104,9 +3715,9 @@ def main():
             except OSError as e:
                 return str(e) + "，HTML未回写"
         if no_topic:
-            st = write_back_new_file(path, topic, lang2, code)
+            st = documents.write_back_new_file(path, topic, lang2, code)
         else:
-            st = write_back(path, head_end, lang2, code, force=force)
+            st = documents.write_back(path, head_end, lang2, code, force=force)
         if st.startswith("已回写"):
             state["mtime"] = os.path.getmtime(path)
             state["last_origin"] = (path, state["mtime"])
@@ -4327,7 +3938,7 @@ if __name__ == "__main__":
         topic, note, lang, head_end, raw = extract_topic(st)
         print("注释块结束行号(从 0 数):", head_end)
         print("注释原文:\n" + raw)
-        mode = ("web_plain" if "--plain" in sys.argv else "web") if lang == "html" else "c"
+        mode = ("web_plain" if "--plain" in sys.argv else "web") if lang == "html" else lang
         if is_question(topic):
             mode = "qa"
         print("题面:", topic or "(无)", "| 说明:", note or "无", "| 模式:", mode)
@@ -4338,7 +3949,8 @@ if __name__ == "__main__":
                 t0 = time.time()
                 code, lat, cut, misses, adds, plan, retry, refs = call_generate(
                     topic, mode, "plain" if "--plain" in sys.argv else None,
-                    None, sibling_files(st) if mode not in ("c", "qa") else None)
+                    None, sibling_files(st) if mode not in ("c", "qa") else None,
+                    src=watched_body(st) if mode == "c" and needs_source(topic) else None)
                 print("引用:", format_refs(refs).replace("\n", " ⏎ ")[:220])
                 print("用时:", lat, "s", "| 被截断:", cut, "| 没做到:", "、".join(misses) or "无",
                       "| 分派:", plan or "无", "| 补轮:", (retry or {}).get("took", "未补"))
@@ -4506,9 +4118,11 @@ if __name__ == "__main__":
     elif "--testwrite" in sys.argv:
         import shutil
         import tempfile
-        before = set(os.listdir(BACKUP_DIR)) if os.path.isdir(BACKUP_DIR) else set()
         os.makedirs(os.path.join(TOOL_DIR, "ai", "tmp"), exist_ok=True)
         td = tempfile.mkdtemp(prefix="testwrite_", dir=os.path.join(TOOL_DIR, "ai", "tmp"))
+
+        BACKUP_DIR = os.path.join(td, "backup")
+        documents = DocumentStore(BACKUP_DIR, log_err)
 
         def mk(name, data):
             p = os.path.join(td, name)
@@ -4530,7 +4144,7 @@ if __name__ == "__main__":
             p = mk("a.html", bom + "<!-- 题目：个人主页 -->\r\n<html>\r\n<head><title>旧</title></head>\r\n<body>旧内容</body>\r\n</html>\r\n".encode("utf-8"))
             t, n, lang, head, _ = extract_topic(p)
             check("a 识别", t == "个人主页" and lang == "html" and head == 1)
-            st = write_back(p, head, lang, "<!DOCTYPE html>\n<html>\n<head><title>新</title></head>\n<body>新内容</body>\n</html>\n")
+            st = documents.write_back(p, head, lang, "<!DOCTYPE html>\n<html>\n<head><title>新</title></head>\n<body>新内容</body>\n</html>\n")
             raw = rd(p)
             txt = raw.decode("utf-8-sig")
             check("a 回写", st.startswith("已回写") and raw.startswith(bom) and raw.count(b"\n") == raw.count(b"\r\n"))
@@ -4539,7 +4153,7 @@ if __name__ == "__main__":
             p = mk("b.html", "<!DOCTYPE html>\r\n<!-- 题目：个人主页\r\n两行题面 -->\r\n<html>\r\n</html>\r\n".encode("utf-8"))
             t, n, lang, head, _ = extract_topic(p)
             check("b 识别", t == "个人主页\n两行题面" and head == 3)
-            st = write_back(p, head, lang, "<!DOCTYPE html>\n<html>\n<body>新</body>\n</html>\n")
+            st = documents.write_back(p, head, lang, "<!DOCTYPE html>\n<html>\n<body>新</body>\n</html>\n")
             txt = rd(p).decode("utf-8")
             check("b 去重 DOCTYPE", st.startswith("已回写") and txt.lower().count("<!doctype html>") == 1
                   and txt.startswith("<!DOCTYPE html>\r\n<!-- 题目：个人主页\r\n两行题面 -->\r\n<html>\r\n<body>新</body>")
@@ -4548,7 +4162,7 @@ if __name__ == "__main__":
             p = mk("c.c", "#include <stdio.h>\n// 题目：打印你好\nint main(void){ printf(\"旧\"); return 0; }\n".encode("gbk"))
             t, n, lang, head, _ = extract_topic(p)
             check("c 识别", t == "打印你好" and lang == "c" and head == 2)
-            st = write_back(p, head, lang, "#include <stdio.h>\n\nint main(void)\n{\n    printf(\"你好\\n\");\n    return 0;\n}\n")
+            st = documents.write_back(p, head, lang, "#include <stdio.h>\n\nint main(void)\n{\n    printf(\"你好\\n\");\n    return 0;\n}\n")
             raw = rd(p)
             txt = raw.decode("gbk")
             check("c 回写 GBK/LF", st.startswith("已回写") and not raw.startswith(bom) and b"\r" not in raw and "你好" in txt and "旧" not in txt)
@@ -4556,11 +4170,11 @@ if __name__ == "__main__":
             # d. 注释下面没代码: 不回写, 文件不动
             p = mk("d.html", "<!-- 题目：个人主页 -->\n".encode("utf-8"))
             orig = rd(p)
-            st = write_back(p, 1, "html", "<html></html>")
+            st = documents.write_back(p, 1, "html", "<html></html>")
             check("d 没代码不回写", "没回写" in st and rd(p) == orig)
             # d2. 自动替换 force：注释下面还没有代码也允许写入（先备份）
             p = mk("d2.html", "<!-- 题目：自动替换测试 -->\n".encode("utf-8"))
-            st = write_back(p, 1, "html", "<!DOCTYPE html>\n<html><body>自动替换新内容</body></html>", force=True)
+            st = documents.write_back(p, 1, "html", "<!DOCTYPE html>\n<html><body>自动替换新内容</body></html>", force=True)
             txt = rd(p).decode("utf-8")
             check("d2 自动替换允许空文件回写",
                   st.startswith("已回写") and "自动替换新内容" in txt
@@ -4571,7 +4185,7 @@ if __name__ == "__main__":
             p = mk("e.html", flex.encode("utf-8"))
             t, n, lang, head, _ = extract_topic(p)
             check("e 识别", t.startswith("1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为") and t.endswith("；") and head == 3)
-            st = write_back(p, head, lang, "<!DOCTYPE html>\n<html><body>新</body></html>")
+            st = documents.write_back(p, head, lang, "<!DOCTYPE html>\n<html><body>新</body></html>")
             txt = rd(p).decode("utf-8")
             check("e 包裹写法回写", st.startswith("已回写") and txt.startswith(
                 '<!DOCTYPE html>\n//1. 使用正确的 HTML5 文档结构；\n2. 网页标题显示为')
@@ -4579,13 +4193,13 @@ if __name__ == "__main__":
             # f. 生成结果和文件里一样: 不改
             p = mk("f.html", "<!-- 题目：个人主页 -->\n<html></html>\n".encode("utf-8"))
             orig = rd(p)
-            st = write_back(p, 1, "html", "<html></html>")
+            st = documents.write_back(p, 1, "html", "<html></html>")
             check("f 一样没改", "没改" in st and rd(p) == orig)
             # h. 样式表：改注释保存 → 只换注释之后的规则，CRLF 与注释保留
             p = mk("h.css", "/* 题目：导航栏当前项高亮 */\r\n.nav a { color: #333; }\r\n".encode("utf-8"))
             t, n, lang, head, _ = extract_topic(p)
             check("h 识别样式表", t == "导航栏当前项高亮" and lang == "css" and head == 1)
-            st = write_back(p, head, lang, ".nav a.active { color: #fff; background: #1f6feb; }")
+            st = documents.write_back(p, head, lang, ".nav a.active { color: #fff; background: #1f6feb; }")
             txt = rd(p).decode("utf-8")
             check("h 回写样式表", st.startswith("已回写") and txt.startswith(
                 "/* 题目：导航栏当前项高亮 */\r\n.nav a.active { color: #fff; background: #1f6feb; }\r\n"))
@@ -4593,7 +4207,7 @@ if __name__ == "__main__":
             p = mk("i.js", "// 题目：点击按钮切换深色\r\nfunction old() {}\r\n".encode("utf-8"))
             t, n, lang, head, _ = extract_topic(p)
             check("i 识别脚本", t == "点击按钮切换深色" and lang == "js" and head == 1)
-            st = write_back(p, head, lang,
+            st = documents.write_back(p, head, lang,
                             "document.getElementById('btn').addEventListener('click', function () {\n"
                             "    document.body.classList.toggle('dark');\n});")
             txt = rd(p).decode("utf-8")
@@ -4603,31 +4217,17 @@ if __name__ == "__main__":
             p = mk("j.css", "/* 题目：只要一条注释 */\n".encode("utf-8"))
             orig = rd(p)
             t, n, lang, head, _ = extract_topic(p)
-            st = write_back(p, head, lang, "body { margin: 0; }")
+            st = documents.write_back(p, head, lang, "body { margin: 0; }")
             check("j 空文件不回写", "没回写" in st and rd(p) == orig)
             # g. 旧文件进了备份目录, 内容是改前的原始字节
-            bks = [b for b in os.listdir(BACKUP_DIR) if b not in before]
+            bks = os.listdir(BACKUP_DIR)
             check("g 备份文件", any(b.endswith("-a.html") for b in bks) and any(b.endswith("-c.c") for b in bks))
             check("g 备份内容", "旧" in rd(os.path.join(BACKUP_DIR, [b for b in bks if b.endswith("-c.c")][-1])).decode("gbk"))
             print("--- 回写 PASS ---")
         finally:
             shutil.rmtree(td, ignore_errors=True)
-            if os.path.isdir(BACKUP_DIR):
-                for b in os.listdir(BACKUP_DIR):
-                    if b not in before:
-                        os.remove(os.path.join(BACKUP_DIR, b))
     elif "--teststrip" in sys.argv:
-        import re as _re
-        html_src = "<!-- 导航区 -->\n<div>首页</div>\n<style>\n/* 主色 */\np { color: red; }\n</style>\n<script>\n// 初始化\nvar a = 1; // 行内注释 http://ok\n</script>\n"
-        code = html_src
-        code = _re.sub(r"/\*.*?\*/", "", code, flags=_re.S)
-        code = _re.sub(r"<!--.*?-->", "", code, flags=_re.S)
-        code = _re.sub(r"(?m)^\s*//.*$", "", code)
-        code = _re.sub(r"\n{3,}", "\n\n", code)
-        print("--- 剥注释结果 ---")
-        print(code)
-        assert "<!--" not in code and "/*" not in code and "http://ok" in code and "var a = 1;" in code
-        print("--- 剥注释 PASS ---")
+        raise SystemExit("复制已改为保留原文，请运行 test_floater_startup.py 验证")
     else:
         import ctypes.wintypes  # noqa: F401  (hotkey_loop 需要)
         main()

@@ -59,14 +59,15 @@ function renderFiles(parts) {
 }
 
 function save(dir,parts,files){
-  fs.writeFileSync(path.join(dir,'logo.svg'),svg(parts),{flag:'wx'})
-  if(!files)return
+  const vector = svg(parts)
+  if(!files)return fs.writeFileSync(path.join(dir,'logo.svg'),vector,{flag:'wx'})
   const psd = Buffer.from(files.psd), png = Buffer.from(files.png,'base64')
   if(psd.toString('ascii',0,4)!=='8BPS'||png.toString('ascii',1,4)!=='PNG')throw Error('文件格式异常')
+  fs.writeFileSync(path.join(dir,'logo.svg'),vector,{flag:'wx'})
   fs.writeFileSync(path.join(dir,'logo.psd'),psd,{flag:'wx'})
   fs.writeFileSync(path.join(dir,'logo.png'),png,{flag:'wx'})
 }
-function open(seed,done){
+function open(seed){
  const v=require('vscode'),w=v.window,p=w.createWebviewPanel('logoStudio','分层 Logo',v.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]})
  const nonce=require('crypto').randomBytes(16).toString('hex')
  const bundle=fs.readFileSync(require.resolve('ag-psd/dist/bundle.js'),'utf8').replace(/<\/script/gi,'<\\/script')
@@ -98,12 +99,14 @@ function open(seed,done){
  const [name,sub,style]=m.values
  if(!name||name.length>32||sub.length>48||!Number.isInteger(m.idx)||m.idx<0||m.idx>7)return w.showErrorMessage('请填写品牌名称并选择方案')
  const pick=await w.showOpenDialog({canSelectFiles:false,canSelectFolders:true,openLabel:'选择保存位置（新建子目录）'})
- if(!pick)return
- const dir=fs.mkdtempSync(path.join(pick[0].fsPath,'Logo-'))
- try{save(dir,design(name,sub,style,m.idx),m.ps?m.files:null)
- if(m.ps&&typeof done==='function')done(dir)
+ if(!pick?.length)return
+ let dir
+ try{
+ if(m.ps && !m.files)throw Error('未收到分层文件')
+ dir=fs.mkdtempSync(path.join(pick[0].fsPath,'Logo-'))
+ save(dir,design(name,sub,style,m.idx),m.ps?m.files:null)
  const pickAction=await w.showInformationMessage('已生成 '+dir,'显示文件');if(pickAction)await v.commands.executeCommand('revealFileInOS',v.Uri.file(path.join(dir,m.ps?'logo.psd':'logo.svg')))
- }catch(e){w.showErrorMessage('导出失败，'+e.message+'。请查看 '+dir+' 中已保存的文件。')}
+ }catch(e){w.showErrorMessage('导出失败，'+e.message+(dir?'。请检查 '+dir:''))}
  })
 }
 module.exports={open,design,svg,save}

@@ -1,4 +1,5 @@
-import unittest, json, tempfile
+import unittest, json, tempfile, os
+from unittest.mock import patch
 from pathlib import Path
 import assist, retrieval
 
@@ -8,6 +9,23 @@ class TestAssist(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(retrieval.kb_search(question)[0]['id'],name+'.md')
         self.assertNotIn('c-bubble-sort.md',retrieval.concept_ids('JS 事件冒泡法'))
+    def test_refresh_same_second(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(retrieval, "_CACHE", {}):
+            path = Path(folder) / "sample.md"
+            source = dict(retrieval.SOURCES[0], path=folder)
+            with patch.object(retrieval, "SOURCES", [source]):
+                for i, word in enumerate(("alpha", "bravo")):
+                    path.write_text(word, "utf8")
+                    stamp = 1700000000000000000 + i * 100000000
+                    os.utime(path, ns=(stamp, stamp))
+                    self.assertEqual(retrieval.kb_search(word)[0]["text"], word)
+                self.assertEqual(retrieval.kb_search("alpha"), [])
+
+    def test_bank_skips_kb(self):
+        with patch.object(retrieval, "_signature", wraps=retrieval._signature) as signature:
+            retrieval.bank_search("scanf", kind="c")
+            self.assertEqual([c.args[0]["name"] for c in signature.call_args_list], ["bank"])
+
     def test_ocr(self):
         self.assertEqual(assist.clean_ocr('1 · 请 输 入 两 个 整 数\n2 ． 输 出 它 们 的 和'),'1. 请输入两个整数\n2. 输出它们的和')
         x='  if (x == 1) printf("你 好");'

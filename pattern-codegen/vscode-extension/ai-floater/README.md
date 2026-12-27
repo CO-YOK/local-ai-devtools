@@ -19,7 +19,7 @@
 ## 用法
 
 1. 编辑器或资源管理器右键 → **AI 浮窗：监听该文件**（支持 `.c/.cpp/.html/.htm/.css/.js/.mjs`），或按 `Ctrl+Alt+X`。
-   `.c` 文件另有两条命令：**C 语言改错** `Ctrl+Alt+C`（跑 GCC 出诊断，小灯泡里可一键接受插入/替换建议）、**直接改正 C 代码** `Ctrl+Alt+R`（让 AI 改写整份并回写，保存时自动检查的开关是 `aiFloater.checkOnSave`，GCC 路径是 `aiFloater.gccPath`）。
+   `.c` 文件另有两条命令：**C 语言改错** `Ctrl+Alt+C`（跑 GCC 出诊断，小灯泡里可一键接受插入/替换建议）、**直接改正 C 代码** `Ctrl+Alt+R`（处理选区或全文，核对修正版后点「发回 VS Code」，确认替换后手动保存，保存时自动检查的开关是 `aiFloater.checkOnSave`，GCC 路径是 `aiFloater.gccPath`）。
 2. 把题面写进文件开头注释（C 用 `//`，HTML 用 `<!-- -->`），保存后浮窗自动生成。
 3. 网页风格栏选 `HTML+CSS / 纯 HTML / 外链分文件 / Vue 2 / Vue 3 / Vue 演示模板 / 企业模板·多行业`；企业模板会在题面里识别学校、医院、集团、工厂、研究所等行业词。
 4. 确认无误后自动写回；不想自动覆盖就关掉「自动替换」，再用「回写到文件」。
@@ -36,7 +36,7 @@
 ## 安装
 
 ```
-code --install-extension ai-floater-0.6.1.vsix
+code --install-extension ai-floater-0.6.2.vsix
 ```
 
 装完重新加载窗口（命令面板 → Developer: Reload Window）。卸载：`code --uninstall-extension co-yok.ai-floater`。

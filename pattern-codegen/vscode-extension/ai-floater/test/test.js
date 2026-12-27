@@ -10,7 +10,15 @@ Module._resolveFilename = function (request, ...rest) {
 const vscode = require('./vscode_stub.js');
 const cp = require('child_process');
 let spawned = null;
-cp.spawn = (cmd, args, opts) => { spawned = { cmd, args, opts }; return { unref() {} }; };
+const { EventEmitter } = require('events');
+const { PassThrough } = require('stream');
+cp.spawn = (cmd, args, opts) => {
+  const child = Object.assign(new EventEmitter(), {
+    unref() {}, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough()
+  });
+  spawned = { cmd, args, opts, child };
+  return child;
+};
 
 const TOOL = 'G:\\Tools\\pattern-codegen';
 const ext = require(path.join(__dirname, '..', 'extension.js'));
@@ -80,6 +88,37 @@ function ok(name) { n++; console.log('  ok', n, name); }
   await cmdFn({ scheme: 'untitled', fsPath: 'Untitled-1' });
   assert.strictEqual(spawned, null);
   ok('untitled -> refused');
+
+  const repair = vscode.__calls.cmds.find(c => c.id === 'aiFloater.repairC').fn;
+  const original = Object.getOwnPropertyDescriptor(vscode.window, 'activeTextEditor');
+  const info = vscode.window.showInformationMessage;
+  const doc = { languageId: 'c', uri: uri('test.c'), fileName: 'test.c', version: 1,
+    getText: () => 'old', positionAt: offset => offset };
+  const selection = { isEmpty: false };
+  const editor = { document: doc, selection };
+  Object.defineProperty(vscode.window, 'activeTextEditor', {value: editor, configurable: true});
+  const edits = [];
+  vscode.workspace.applyEdit = async edit => { edits.push(...edit.edits); return true; };
+  vscode.window.showInformationMessage = async (_, yes) => yes;
+  async function finish(result, change = () => {}) {
+    repair();
+    const child = spawned.child;
+    assert.strictEqual(child.stdin.read().toString(), 'old');
+    if (result) child.stdout.write('log\nREPAIR_RESULT ' + JSON.stringify(result) + '\n');
+    change();
+    child.emit('close', 0);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await finish(null);
+  await finish('new', () => doc.version++);
+  assert.strictEqual(edits.length, 0);
+  await finish('修正\n代码', () => editor.selection = {isEmpty: true});
+  assert.deepStrictEqual(edits.pop(), [doc.uri, selection, '修正\n代码']);
+  await finish('new');
+  assert.deepStrictEqual(edits.pop(), [doc.uri, new vscode.Range(0, 3), 'new']);
+  Object.defineProperty(vscode.window, 'activeTextEditor', original);
+  vscode.window.showInformationMessage = info;
+  ok('repair returns reviewed code to original range only when document is unchanged');
 
   // 6. 工具目录哪儿都找不到 -> 警告 + 打开设置
   // 0.6.0 的 resolveToolDir 会依次回退内置候选路径（含 G:\Tools\pattern-codegen），

@@ -2,7 +2,7 @@
   "name": "logo-floater",
   "displayName": "Logo 浮窗（离线生成器）",
   "description": "右键菜单/快捷键打开半透明置顶 Logo 浮窗：输入品牌名 + 关键词，离线生成 SVG logo，可强制引擎/图标/配色，一键下载 SVG 或复制调用代码。",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "co-yok",
   "engines": {
     "vscode": "^1.74.0"

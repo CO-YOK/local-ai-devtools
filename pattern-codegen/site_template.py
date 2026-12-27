@@ -9,6 +9,7 @@
 """
 
 import html
+from site_plan import SitePlan, exam_links
 import re
 
 from industry_templates import is_transport as _is_transport_topic
@@ -1910,25 +1911,6 @@ def _build_classic_html(brand, nav, model_exists, logo, hero_slides, valid_asset
     return "\n".join(out), notes
 
 
-def exam_links(text):
-    """有配套目标时同窗口打开，否则按原页刷新。"""
-    rules = {}
-    paired = bool(re.search(r'\bmodel\.html\b', text, re.I))
-    pattern = r'(?:[“「"『]([^”」"』\n]{1,16})[”」"』]|(?:^|[；;，。\n])\s*([\w·]{2,10}?))\s*(?:为|是)?(?:在)?(新窗口|刷新当前|当前页刷新|当前页|当前窗口|空链接)'
-    for m in re.finditer(pattern, text):
-        label, mode = m[1] or m[2], m[3]
-        if mode == '空链接':
-            rule = '#', ''
-        elif mode == '新窗口':
-            rule = 'model.html', ' target="_blank" rel="noopener"'
-        elif mode == '当前页刷新' or (mode == '刷新当前' and not paired):
-            rule = '', ''
-        else:
-            rule = 'model.html', ' target="_self"'
-        rules[label] = rule
-    return rules
-
-
 def usable_assets(assets, brand, text):
     # 题面可以写“排除图片：banner1.jpg、demo.png。”，不改原文件。
     excluded = set()
@@ -2044,7 +2026,7 @@ def build_site_page(topic, assets, files=None):
         profile = _pick_industry_profile(text, brand)
         if profile and profile.get("id") in ("company", "group") and _is_usedcar(text + " " + brand):
             profile = None
-    nav = _parse_nav(text, brand, profile)
+    nav = SitePlan.parse(text).navigation(_parse_nav(text, brand, profile))
     new_window = _wants_new_window(text)
     model_exists = _has_model_page(files)
 

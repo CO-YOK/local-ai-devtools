@@ -3,25 +3,15 @@
 import os, sys, io, zipfile, time
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-from package_files import ROOT, CODE, WEIGHTS, extensions, output
+from package_files import ROOT, APP_FILES, INSTALL_FILES, bat_bytes, WEIGHTS, extensions, output
 SRC = str(ROOT)
 include_local = "--include-local-runtime" in sys.argv
 OUT = output("offline-local" if include_local else "portable")
 packages = extensions()
 ROOT_FILES = [
-    # 后端与拼装（server.py 会 import retrieval/assembler；box_render 是扩展导出网页要用的）
-    "server.py", "retrieval.py", "assembler.py", "mockup_layout.py", "box_render.py",
-    "review_exercises.py", "ocr_screen.ps1",
-    # 前端入口：浮窗 + 离线助手
-    "ai浮窗.pyw",
-    "offline_app.py", "offline_check.py", "offline_engine.py", "启动离线AI.bat",
-    "启动.bat", "启动浮窗.bat", "启动后端.py",
-    # 应用端文档
-    "README.txt", "docs/接入规范.md", "docs/使用说明.md", "docs/操作教程.md", "docs/迁移部署文档.md", "docs/复习题速查.txt",
-    "VERSION.txt",            # 版本戳：小更新包靠它判断该不该打、打完有没有生效
-    # VS Code 扩展：只带打好的 .vsix；源码与 test\ 属于开发件不进包
+    *APP_FILES, *INSTALL_FILES,
     "一键删除.bat",           # 旧版本被进程占住删不掉时给收件人用（bat 一律转 GBK+CRLF）
-    "requirements-cpu.txt", "requirements-cuda.txt", *CODE, *packages,
+    "requirements-cpu.txt", "requirements-cuda.txt", *packages,
 ]
 TREE_DIRS = [
     os.path.join(SRC, "kb"),            # 知识库条目（问答检索）
@@ -33,19 +23,6 @@ if include_local:
         raise SystemExit("本地完整包需要模型和 CPU Python 环境")
     TREE_DIRS.extend([str(ROOT/"ai/model"), str(ROOT/"ai/py312")])
 SKIP_DIRS = {"tmp", "hf-cache", "__pycache__", "Scripts"}
-
-
-def bat_bytes(path):
-    # cmd 按 ANSI(GBK) 解析 .bat: UTF-8 中文会让它吞掉换行、把注释当命令执行
-    raw = open(path, "rb").read()
-    if raw[:3] == b"\xef\xbb\xbf":
-        raw = raw[3:]
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        text = raw.decode("gbk")
-    text = text.replace("\r\n", "\n").replace("\n", "\r\n")
-    return text.encode("gbk")
 
 
 n = 0
@@ -86,11 +63,8 @@ with zipfile.ZipFile(TMP, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
                 n += 1
                 total += os.path.getsize(full)
 # ---- 自检通过才认这个包：坏包一律留成 .bad 让人看见，不冒充成品 ----
-need = ["pattern-codegen/server.py", "pattern-codegen/retrieval.py", "pattern-codegen/assembler.py",
-        "pattern-codegen/box_render.py", "pattern-codegen/mockup_layout.py",
-        "pattern-codegen/ai浮窗.pyw", "pattern-codegen/README.txt", "pattern-codegen/docs/接入规范.md",
-        "pattern-codegen/bank/bank.jsonl", "pattern-codegen/assets/vue-2.7.16.min.js",
-        ] + ["pattern-codegen/"+f for f in CODE+packages]
+need = ["pattern-codegen/" + f for f in
+        [*ROOT_FILES, "bank/bank.jsonl", "assets/vue-2.7.16.min.js"]]
 with zipfile.ZipFile(TMP) as z:
     bad = z.testzip()
     names = set(z.namelist())

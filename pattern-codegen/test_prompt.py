@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import server as sv  # server 导入时已经把 stdout 包成 UTF-8，这里别再包一层（会关掉底层 buffer）
+import server as sv  # server 统一设置输出编码
 import industry_templates as ind
 import site_template as st
 
@@ -353,9 +353,9 @@ eq("出码 collect_refs 只出题库条目",
 eq("js 模式按 web 一组检索（样式脚本要求写在同一道题面里）",
    [h["source"] + h["kind"] for h in sv.collect_refs("js", "200×200 红色方块，鼠标悬停变蓝，按钮切换深浅色主题")],
    ["bankweb"])
-sv.REFS["on"] = False
+ref_token = sv.REFS.set(False)
 eq("开关关掉 → 一条都不注入", sv.collect_refs("c", "读入10个整数输出最大值最小值平均并排序"), [])
-sv.REFS["on"] = True
+sv.REFS.reset(ref_token)
 kb_txt, bank_txt = sv.refs_block(sv.collect_refs("qa", "？scanf 和 scanf_s 有什么区别"), "qa")
 has("问答注入块有资料抬头", kb_txt.startswith("\n\n可参考的资料"))
 eq("问答注入块不带相近题段", bank_txt, "")
@@ -397,10 +397,10 @@ class _CaptureTokenizer:
         self.messages = messages
         return "\n".join(m["content"] for m in messages)
 
-old_tok = sv._TOK
+old_tok = sv.provider.tokenizer
 try:
     capture = _CaptureTokenizer()
-    sv._TOK = capture
+    sv.provider.tokenizer = capture
     prompt, _, refs_c = sv.build_prompt("qa", "【问答领域：C语言】\nscanf_s 的 %s 为什么要传长度？")
     has("C问答使用C教师提示", "C 语言老师" in capture.messages[0]["content"])
     has("C问答问题正文保留", "scanf_s 的 %s 为什么要传长度" in prompt)
@@ -409,7 +409,7 @@ try:
     has("网页问答使用网页教师提示", "网页开发老师" in capture.messages[0]["content"])
     has("网页问答能检索Vue知识", any("Vue" in h["title"] for h in refs_web))
 finally:
-    sv._TOK = old_tok
+    sv.provider.tokenizer = old_tok
 
 
 print("--- 图片策略：同目录真实图片保留 ---")
@@ -577,9 +577,9 @@ eq("手写「题型：改错」优先于空位", sv.detect_form("c", "题型：�
 eq("卷面代码只并一次", sv.with_src(FULL1, FILL_S).count(sv.SRC_HEAD), 1)
 
 tok_cap = _CaptureTokenizer()
-old_tok = sv._TOK
+old_tok = sv.provider.tokenizer
 try:
-    sv._TOK = tok_cap
+    sv.provider.tokenizer = tok_cap
     p1, h1, _ = sv.build_prompt("c", FULL1)
     p2, h2, _ = sv.build_prompt("c", FULL2)
     p0, h0, _ = sv.build_prompt("c", "打印 5 行直角三角形")
@@ -588,7 +588,7 @@ try:
     has("改错卷面注入说明约束", "// ==== 改错说明 ====" in p2)
     eq("常规题不注入题型约束", any("说明 ====" in x for x in h0), False)
 finally:
-    sv._TOK = old_tok
+    sv.provider.tokenizer = old_tok
 eq("填空/改错的输出上限放宽",
    (sv.max_new("c", FULL1), sv.max_new("c", "打印 5 行直角三角形")), (1100, 700))
 
@@ -1173,5 +1173,36 @@ has("流式接口也支持企业模板", stream_site["kind"] == "template"
 
 has("压缩脚本仅检查 classList 的参数", sv.class_names_from_js("byId('classicSearch');a.classList.toggle('is-active',ok);b.classList.add('new','x')")=={'is-active','new','x'})
 has("指定配套页的同窗口跳转不误报刷新", not any("刷新当前页" in m for m in sv.check_code("web",'“联系我们”为刷新当前页面打开；已给 model.html','<nav><a href="model.html" target="_self">联系我们</a></nav>')))
+from unittest.mock import patch
+import io
+import json
+
+def post_request(route, data):
+    handler = object.__new__(sv.Handler)
+    handler.path = route
+    raw = json.dumps(data).encode()
+    handler.headers = {"Content-Length": str(len(raw))}
+    handler.rfile = io.BytesIO(raw)
+    results = []
+    handler._send_json = lambda body, code=200: results.append((code, body))
+    handler.do_POST()
+    return results[0]
+
+for bad in ([], {"mode": [], "text": "x"}, {"mode": "site", "files": 1, "text": "x"}):
+    eq("无效请求不占用生成锁", post_request("/api/generate", bad)[0], 400)
+eq("请求结束后释放引用开关", sv.REFS.get(), sv.REF_BASE)
+with patch.dict(sv.AI, state="ready"), patch.object(sv, "collect_refs", side_effect=ValueError):
+    result = post_request("/api/rewrite", dict(mode="c", code="abc", target="abc", refs=False))
+    has("引用出错也释放生成锁并还原开关", result[0] == 500 and not sv._gen_lock.locked()
+        and sv.REFS.get() == sv.REF_BASE)
+
+first = dict(ok=True, code="first", misses=["missing"])
+second = dict(ok=True, cancelled=True, code="partial", misses=[])
+picked = sv.pick_round(first, second)
+has("补做取消后不采用半截输出", picked["cancelled"] and picked["code"] == "first")
+pieces = []
+stream_demo = sv.do_generate_stream("vuedemo", VUE_TOPIC, pieces.append, {"index.html": "x"},
+                                    assets=SITE_ASSETS)
+eq("Vue 同步和流式输出完全一致", (pieces, stream_demo["code"]), ([VUE_CODE], VUE_CODE))
 print("=== %s ===" % ("全部通过" if not nfail else "%d 条失败" % nfail))
 sys.exit(1 if nfail else 0)

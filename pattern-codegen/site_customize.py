@@ -374,10 +374,6 @@ def replace_carousel_images(html, srcs):
 # 代码修改参数：轮播时间、尺寸、颜色、滚动字幕等（只覆盖数值/样式，不动结构）
 # ---------------------------------------------------------------------------
 
-def _plain_attr(value):
-    return value.strip() if isinstance(value, str) else value
-
-
 def _last_css_var(html, name):
     matches = re.findall(r'(?<![\w-])' + re.escape(name) + r'\s*:\s*([^;}{]+)', html or "", re.I)
     return matches[-1].strip().split("!")[0].strip() if matches else ""
@@ -407,13 +403,6 @@ def _all_param_override(html):
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
-
-
-def _timing_matches(html):
-    """返回轮播时间出现的位置类型：(duration_count, setinterval_count)。"""
-    return (len(re.findall(r'\bDURATION\s*=\s*\d+\s*;', html or "")),
-            len(re.findall(r'(?:window\.)?setInterval\(\s*function\s*\(\)\s*\{\s*show\(\s*current\s*\+\s*1\s*\)\s*;\s*\}\s*,\s*\d+\s*\)',
-                           html or "")))
 
 
 def get_carousel_interval_ms(html):

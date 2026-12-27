@@ -76,27 +76,41 @@ function activate(context) {
     const dir=resolveToolDir();
     const editor=vscode.window.activeTextEditor;
     const doc=editor?.document;
-    const source=doc?.languageId==='c'?doc.getText(editor.selection.isEmpty?undefined:editor.selection):'';
-    if(doc?.languageId==='c' && !editor.selection.isEmpty) {
-      const edit=new vscode.WorkspaceEdit();
-
-    }
-    const folder=doc?.uri.scheme==='file'?path.dirname(doc.fileName):dir;
-    const child=spawn(path.join(dir,'ai','py312','python.exe'),[path.join(__dirname,'c_repair.py'),dir,folder,cfg.get('gccPath','gcc')],{cwd:dir,windowsHide:true});
-    let err='';
-    child.stderr.on('data',b=>err+=b);
-    child.on('error',()=>vscode.window.showErrorMessage('请检查 aiFloater.toolDir 和 Python 路径'));
-    child.on('exit',code=>{if(code>0)vscode.window.showErrorMessage('改错窗口启动失败 '+err.slice(-250));});
-    child.on('close',()=>{
-      if(source && doc && !doc.isClosed) {
-        const yes='确认替换选中代码', cancel='保留原代码';
-        vscode.window.showInformationMessage('修正版已打开。核对右侧结果后，可选择替换当前选区。',yes,cancel).then(async choice=>{
-          if(choice!==yes) return;
-          const ed=new vscode.WorkspaceEdit();
-          ed.replace(doc.uri,editor.selection,source);
-          await vscode.workspace.applyEdit(ed);
-          await doc.save();
-        });
+    const selection = editor?.selection;
+    const source = doc?.languageId === 'c' ? doc.getText(selection.isEmpty ? undefined : selection) : '';
+    const version = doc?.version;
+    const range = source && (selection.isEmpty
+      ? new vscode.Range(doc.positionAt(0), doc.positionAt(source.length)) : selection);
+    const folder = doc?.uri.scheme === 'file' ? path.dirname(doc.fileName) : dir;
+    const args = [path.join(__dirname, 'c_repair.py'), dir, folder, cfg.get('gccPath', 'gcc'), '--vscode'];
+    const child = spawn(path.join(dir, 'ai', 'py312', 'python.exe'), args, {cwd: dir, windowsHide: true});
+    let output = '', err = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => output += chunk);
+    child.stderr.on('data', chunk => err = (err + chunk).slice(-250));
+    child.on('error', () => vscode.window.showErrorMessage('请检查 aiFloater.toolDir 和 Python 路径'));
+    child.on('close', async code => {
+      if (code > 0) return vscode.window.showErrorMessage('改错窗口启动失败 ' + err);
+      if (code !== 0 || !source || doc.isClosed) return;
+      const line = output.split(/\r?\n/).find(s => s.startsWith('REPAIR_RESULT '));
+      if (!line) return;
+      let result;
+      try {
+        result = JSON.parse(line.slice('REPAIR_RESULT '.length));
+      } catch {
+        return vscode.window.showErrorMessage('无法读取修正版，已保留原代码');
+      }
+      if (typeof result !== 'string' || !result.trim() || result === source) return;
+      const yes = selection.isEmpty ? '确认替换全文' : '确认替换选中代码';
+      const choice = await vscode.window.showInformationMessage(
+        '将修正版写入 ' + path.basename(doc.fileName) + '？修改后请手动保存。', yes, '保留原代码');
+      if (choice !== yes) return;
+      if (doc.isClosed || doc.version !== version) {
+        return vscode.window.showWarningMessage('文档已关闭或修改，已取消替换。');
+      }
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(doc.uri, range, result);
+      if (!await vscode.workspace.applyEdit(edit)) {
+        vscode.window.showErrorMessage('未能写入修正版，请检查文档状态。');
       }
     });
     child.stdin.on('error',()=>{});

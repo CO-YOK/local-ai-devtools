@@ -14,9 +14,12 @@ async function openFloater() {
     if (pick) await vscode.commands.executeCommand('workbench.action.openSettings', 'logoFloater.toolDir');
     return;
   }
-  // 已在运行的浮窗就不再拉起第二个（Alt+L 可显隐）
-  spawn(pythonw, [pyw], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  vscode.window.showInformationMessage('Logo 浮窗已打开（Alt+L 全局显隐，拖标题栏移动）');
+  const child = spawn(pythonw, [pyw], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', err => vscode.window.showErrorMessage('Logo 浮窗启动失败，' + err.message));
+  child.on('exit', code => {
+    if (code) vscode.window.showErrorMessage('Logo 浮窗退出异常，请检查 Python 依赖和 WebView2。');
+  });
+  child.unref();
 }
 
 function activate(context) {

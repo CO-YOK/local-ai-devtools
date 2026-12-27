@@ -42,6 +42,14 @@ async function main() {
     ok('读回来一致', back.ok && back.spec.boxes.length === 2 && back.spec.boxes[1].children.length === 1);
 
     const three = { boxes: [box('一', { children: [box('子', { children: [box('孙')] })] })] };
+    fs.writeFileSync(path.join(d1, 'boxes.json'), JSON.stringify(three));
+    ok('读取也拒绝三层布局', !host.loadBoxspec(d1).ok);
+    const rename = fs.renameSync;
+    try {
+        fs.renameSync = () => { throw Error('模拟文件被占用'); };
+        ok('替换失败保留原布局', !host.saveBoxspec(d2, {boxes: []}).ok &&
+            host.loadBoxspec(d2).spec.boxes.length === 2);
+    } finally { fs.renameSync = rename; }
     const s2 = host.saveBoxspec(d2, three);
     ok('三层被拒且不落盘', s2.ok === false && /只支持两层/.test(s2.reason) && host.loadBoxspec(d2).spec.boxes.length === 2,
         JSON.stringify(s2));

@@ -11,13 +11,8 @@
 
 量不出来就返回 None，调用方退回原模板，不猜。
 """
-import os
-
 import numpy as np
 from PIL import Image
-
-IMG_EXT = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
-
 
 def _load(path):
     return np.asarray(Image.open(path).convert("RGB")).astype(np.int32)
@@ -625,27 +620,6 @@ def analyze(path):
         return plan(perceive(path))
     except Exception:
         return None
-
-
-_CACHE = {}
-
-
-def find_spec(base_dir, limit=3):
-    """在目录根部找一张能认出版式的效果图；认不出返回 None"""
-    if not base_dir or not os.path.isdir(base_dir):
-        return None
-    cands = []
-    for name in sorted(os.listdir(base_dir)):
-        p = os.path.join(base_dir, name)
-        if os.path.isfile(p) and name.lower().endswith(IMG_EXT):
-            cands.append(p)
-    for p in cands[:limit]:
-        key = (os.path.normcase(p), os.path.getmtime(p))
-        if key not in _CACHE:
-            _CACHE[key] = analyze(p)
-        if _CACHE[key]:
-            return _CACHE[key]
-    return None
 
 
 if __name__ == "__main__":

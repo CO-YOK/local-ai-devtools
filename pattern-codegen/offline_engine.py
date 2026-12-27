@@ -12,3 +12,11 @@ def load():
     if server.AI["state"]!="ready": raise RuntimeError(server.AI["error"])
 def generate(mode,prompt,emit):
     return server.do_generate_stream(mode,prompt,emit,auto_retry=False)
+
+
+def cancel():
+    server.provider.cancel()
+
+
+def model_name():
+    return server.AI["model"]

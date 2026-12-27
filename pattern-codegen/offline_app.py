@@ -1,5 +1,7 @@
 import tkinter as t, threading,queue
+from collections import deque
 from vue_assets import ensure_vue_runtime
+from file_store import atomic_write
 from tkinter import ttk,filedialog
 from tkinter.scrolledtext import ScrolledText
 import offline_engine as ai
@@ -67,7 +69,7 @@ put(out,"基础检查无法判断所有逻辑错误。")
 exercise_box.bind("<<ComboboxSelected>>",load_exercise)
 q=queue.Queue()
 ready=busy=False
-versions=[]
+versions=deque(maxlen=20)
 def inspect():
     try:msg=check(mode(),get(code)) if get(code).strip() else "请先粘贴代码"
     except Exception as e:msg="检查失败 "+str(e)
@@ -87,7 +89,7 @@ def worker(m=None,p=None):
             q.put(("ready",None))
     except Exception as e:q.put(("error",str(e)))
 def start(fix=False):
-    global busy
+    global busy, original
     if busy:return
     if not fix:
         answer=lookup_drill(get(ask))
@@ -95,7 +97,7 @@ def start(fix=False):
             put(out,answer)
             log("本地题库 · "+get(ask).strip()+"\n"+answer)
             return
-    if not ready:return
+    if not ready:return put(out,"模型尚未就绪，请检查加载状态。")
     old=get(code)
     text=get(ask).strip()
     if fix:
@@ -105,7 +107,7 @@ def start(fix=False):
     p=text+"\n严格按要求输出完整代码，不添加无关输入或功能。代码语言："+["C","HTML","Vue 2 HTML","CSS","JavaScript"][lang.current()]
     if old.strip():p+="\n待修改代码：\n"+old
     if len(p)>6000:return put(out,"内容过长，请缩短到 6000 字符以内。")
-    versions.append((lang.current(),old))
+    original = (lang.current(),old)
     log("你  ·  "+text[:220])
     put(ask,"")
     put(code,"")
@@ -134,16 +136,15 @@ def poll():
             busy=False
             lang.config(state="readonly")
             code.config(state="normal")
-            if k=="error" or not v.get("code") or v.get("cancelled"):
-                if get(code).strip(): versions[-1]=(versions[-1][0],get(code))
-                put(code,versions.pop()[1])
+            if k=="error" or not v.get("ok", True) or not v.get("code") or v.get("cancelled"):
+                put(code,original[1])
                 put(out,v if k=="error" else v.get("reason","已停止，已恢复原代码"))
             else:
-                if v["code"] and get(code).strip():
-                    put(code,v["code"])
+                versions.append(original)
+                put(code,v["code"])
                 log("简码  ·  "+("请查看诊断" if inspect() else "已更新代码，基础检查通过"))
                 if v.get("truncated"):out.insert("1.0","结果可能不完整\n")
-        status.set("离线就绪  ·  Qwen Coder 0.5B")
+        status.set("离线就绪  ·  " + ai.model_name())
     r.after(60,poll)
 def restore():
     if versions and not busy:
@@ -159,18 +160,19 @@ def clear():
     put(hist,"")
     log("新对话")
 def save():
+    if busy:return put(out,"生成中，请完成或停止后再保存。")
     ext=".html" if mode() in ("web","vue") else "."+mode()
     path=filedialog.asksaveasfilename(defaultextension=ext,initialfile="main"+ext)
     if path:
         try:
             if mode()=="vue":
                 ensure_vue_runtime(path)
-            with open(path,"w",encoding="utf8") as f:f.write(get(code))
+            atomic_write(path, get(code).encode("utf-8"))
         except OSError as e:put(out,str(e))
 def button(f,label,fn,blue=False):
     t.Button(f,text=label,command=fn,relief="flat",padx=9,pady=5,bg="#245bd6" if blue else "#dce6f4",fg="white" if blue else "#193352").pack(side="left",padx=2)
 button(buttons,"发送",start,True)
-button(buttons,"停止",lambda:ai.server.CANCEL.update(on=True))
+button(buttons,"停止",ai.cancel)
 button(buttons,"新对话",clear)
 button(bar,"检查代码",lambda:None if busy else inspect(),True)
 button(bar,"AI 修复",lambda:start(True))
@@ -178,6 +180,7 @@ button(bar,"恢复上一版",restore)
 button(bar,"复制",lambda:(r.clipboard_clear(),r.clipboard_append(get(code))))
 button(bar,"另存为",save)
 ask.bind("<Control-Return>",lambda e:start() or "break")
-threading.Thread(target=worker,daemon=True).start()
-poll()
-if __name__=="__main__":r.mainloop()
+if __name__=="__main__":
+    threading.Thread(target=worker,daemon=True).start()
+    poll()
+    r.mainloop()

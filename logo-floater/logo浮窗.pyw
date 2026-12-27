@@ -60,26 +60,22 @@ class Api:
     """页面里 pywebview.api.xxx 可调用"""
 
     def __init__(self):
-        self.window = None
+        self._window = None
 
     def close_window(self):
-        try:
-            self.save_pos()
-        except Exception:
-            pass
-        if self.window:
-            self.window.destroy()
+        if self._window:
+            self._window.destroy()
 
     def minimize_window(self):
-        if self.window:
-            self.window.minimize()
+        if self._window:
+            self._window.minimize()
 
     def save_pos(self):
-        if not self.window:
+        if not self._window:
             return
         try:
-            x, y = self.window.x, self.window.y
-            w, h = self.window.width, self.window.height
+            x, y = self._window.x, self._window.y
+            w, h = self._window.width, self._window.height
             cfg = load_cfg()
             cfg["pos"] = [x, y]
             cfg["size"] = [w, h]
@@ -94,21 +90,19 @@ def hotkey_loop(window):
     if not user32.RegisterHotKey(None, HOTKEY_ID, MOD_ALT, VK_L):
         log_err("RegisterHotKey Alt+L 失败（可能被占用），浮窗仍可用但无全局热键")
         return
+    hidden = False
     msg = ctypes.wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
             try:
-                if window.hidden:
+                if hidden:
                     window.show()
                 else:
                     window.hide()
+                hidden = not hidden
             except Exception as e:
                 log_err("toggle 失败: " + repr(e)[:200])
     user32.UnregisterHotKey(None, HOTKEY_ID)
-
-
-def on_closed():
-    api.save_pos()
 
 
 def main():
@@ -124,13 +118,13 @@ def main():
         url="file:///" + HTML_PATH.replace("\\", "/"),
         js_api=api,
         x=x, y=y, width=w, height=h,
-        frameless=True,           # 无边框：标题栏由页面内拖拽区承担
+        frameless=True, easy_drag=False,           # 无边框：标题栏由页面内拖拽区承担
         transparent=True,         # 半透明：配合页面 rgba 背景
         on_top=True,              # 置顶
         shadow=False,
     )
-    api.window = window
-    window.events.closed += on_closed
+    api._window = window
+    window.events.closing += api.save_pos
 
     threading.Thread(target=hotkey_loop, args=(window,), daemon=True).start()
     webview.start(debug=False)
